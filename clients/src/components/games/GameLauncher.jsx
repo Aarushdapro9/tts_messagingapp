@@ -37,7 +37,6 @@ export default function GameLauncher({ chatId, onMatchCreated }) {
   const [choosingMap, setChoosingMap] = useState(false);
   const [tab, setTab] = useState('multiplayer');
   const [singlePlayerGame, setSinglePlayerGame] = useState(null);
-  const [archiveGames, setArchiveGames] = useState([]);
   const [gameSearch, setGameSearch] = useState('');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [mobileOnly, setMobileOnly] = useState(false);
@@ -45,31 +44,19 @@ export default function GameLauncher({ chatId, onMatchCreated }) {
   const { favoriteIds, isFavorite, toggleFavorite } = useGameFavorites();
 
   useEffect(() => {
-    fetch(`${process.env.PUBLIC_URL || ''}/single-player-games/index.json`)
-      .then((response) => response.ok ? response.json() : [])
-      .then((games) => setArchiveGames(Array.isArray(games) ? games : []))
-      .catch(() => setArchiveGames([]));
-  }, []);
-
-  useEffect(() => {
     if (!open || tab !== 'multiplayer' || leaderboard.length) return;
     fetchGameLeaderboard().then(setLeaderboard).catch(() => setLeaderboard([]));
   }, [open, tab, leaderboard.length]);
 
-  const allSinglePlayerGames = useMemo(() => {
-    const seenSources = new Set(singlePlayerGames.map((game) => game.source));
-    const seenNames = new Set(singlePlayerGames.map((game) => game.name.toLowerCase()));
-    return [...singlePlayerGames, ...archiveGames.filter((game) => !seenSources.has(game.source) && !seenNames.has(game.name.toLowerCase()))];
-  }, [archiveGames]);
   const displayedSinglePlayerGames = useMemo(() => {
     const query = gameSearch.trim().toLowerCase();
-    return allSinglePlayerGames
+    return singlePlayerGames
       .filter((game) => !query || game.name.toLowerCase().includes(query))
       .filter((game) => !favoritesOnly || favoriteIds.has(game.id))
       .filter((game) => !mobileOnly || game.mobile !== false)
       .sort((left, right) => Number(favoriteIds.has(right.id)) - Number(favoriteIds.has(left.id)) || left.name.localeCompare(right.name))
       .slice(0, query ? 80 : 48);
-  }, [allSinglePlayerGames, favoriteIds, favoritesOnly, gameSearch, mobileOnly]);
+  }, [favoriteIds, favoritesOnly, gameSearch, mobileOnly]);
 
   const start = async (gameType, mapId) => {
     setCreating(true);
@@ -126,7 +113,7 @@ export default function GameLauncher({ chatId, onMatchCreated }) {
         <span className='game-catalog-icon'>{game.icon}</span><span><b>{game.name}</b><small>{game.detail}</small></span>{!game.available && <em>Coming soon</em>}
       </button>)}</>}
       {tab === 'single-player' && <div className='single-player-catalog' role='tabpanel'>
-        <p className='single-player-catalog-intro'>Choose a game to play on your own.</p>
+        <p className='single-player-catalog-intro'>A tested collection that runs without third-party embeds.</p>
         <input className='single-player-search' value={gameSearch} onChange={(event) => setGameSearch(event.target.value)} type='search' placeholder='Search games' aria-label='Search single-player games' />
         <button type='button' className={favoritesOnly ? 'single-player-favorites-toggle single-player-favorites-toggle-active' : 'single-player-favorites-toggle'} onClick={() => setFavoritesOnly((value) => !value)} aria-pressed={favoritesOnly}>{favoritesOnly ? 'Showing favourites' : `Favourites (${favoriteIds.size})`}</button>
         <button type='button' className={mobileOnly ? 'single-player-favorites-toggle single-player-favorites-toggle-active' : 'single-player-favorites-toggle'} onClick={() => setMobileOnly((value) => !value)} aria-pressed={mobileOnly}>{mobileOnly ? 'Showing mobile & tablet' : 'Mobile & tablet'}</button>

@@ -1,33 +1,20 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { openSinglePlayerGameOnMobile, singlePlayerGames, SinglePlayerGameScreen } from '../components/games/SinglePlayerGames';
 import './PublicGames.css';
 
 export default function PublicGames() {
   const [activeGame, setActiveGame] = useState(null);
-  const [archiveGames, setArchiveGames] = useState([]);
   const [query, setQuery] = useState('');
   const [visibleCount, setVisibleCount] = useState(48);
   const [mobileOnly, setMobileOnly] = useState(false);
 
-  useEffect(() => {
-    fetch(`${process.env.PUBLIC_URL || ''}/single-player-games/index.json`)
-      .then((response) => response.ok ? response.json() : [])
-      .then((games) => setArchiveGames(Array.isArray(games) ? games : []))
-      .catch(() => setArchiveGames([]));
-  }, []);
-
-  const games = useMemo(() => {
-    const seenSources = new Set(singlePlayerGames.map((game) => game.source));
-    const seenNames = new Set(singlePlayerGames.map((game) => game.name.toLowerCase()));
-    return [...singlePlayerGames, ...archiveGames.filter((game) => !seenSources.has(game.source) && !seenNames.has(game.name.toLowerCase()))];
-  }, [archiveGames]);
   const filteredGames = useMemo(() => {
     const term = query.trim().toLowerCase();
-    return games
+    return singlePlayerGames
       .filter((game) => !term || `${game.name} ${game.detail}`.toLowerCase().includes(term))
       .filter((game) => !mobileOnly || game.mobile !== false);
-  }, [games, mobileOnly, query]);
+  }, [mobileOnly, query]);
   const visibleGames = filteredGames.slice(0, visibleCount);
 
   const updateQuery = (event) => {
