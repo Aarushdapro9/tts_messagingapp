@@ -6,6 +6,8 @@ import {
   declineMatch,
   forfeitMatch,
   getConversationMatches,
+  getGameLeaderboard,
+  getGameProfile,
   getMatch,
   submitAction,
 } from '../controllers/gameControllers.js';
@@ -13,6 +15,8 @@ import {
 const router = express.Router();
 
 router.post('/matches', Auth, createMatch);
+router.get('/leaderboard', Auth, getGameLeaderboard);
+router.get('/profile/:userId', Auth, getGameProfile);
 router.get('/matches/:matchId', Auth, getMatch);
 router.post('/matches/:matchId/accept', Auth, acceptMatch);
 router.post('/matches/:matchId/decline', Auth, declineMatch);

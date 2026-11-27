@@ -39,6 +39,31 @@ import {
   createKnockoutState,
   createWordHuntState,
 } from '../games/arcadeGames.js';
+import {
+  CLASSIC_GAMES_RULESET_VERSION,
+  applyArcheryShot,
+  applyBasketballShot,
+  applyCheckersMove,
+  applyCrazyEightsAction,
+  applyCupPongShot,
+  applyDartsThrow,
+  applyGomokuMove,
+  applyMancalaMove,
+  applyReversiMove,
+  applySeaBattleShot,
+  createArcheryState,
+  createBasketballState,
+  createCheckersState,
+  createCrazyEightsState,
+  createCupPongState,
+  createDartsState,
+  createGomokuState,
+  createMancalaState,
+  createReversiState,
+  createSeaBattleState,
+  projectClassicGameState,
+} from '../games/classicGames.js';
+import { CHESS_RULESET_VERSION, applyChessMove, createChessState } from '../games/chessGame.js';
 import { expireGameInvitation, gameInvitationExpiresAt, hasGameInvitationExpired } from '../games/invitationExpiry.js';
 import { hasActiveRestriction } from '../services/moderation.js';
 
@@ -67,6 +92,31 @@ function gameDefinition(gameType, mapId) {
     gameConfig: { rows: 3, columns: 3 },
     createState: createDotsAndBoxesState,
     inviteText: 'Dots and Boxes invitation',
+  };
+  if (gameType === 'chess') return {
+    rulesetVersion: CHESS_RULESET_VERSION,
+    gameConfig: { boardSize: 8, timed: false },
+    createState: createChessState,
+    inviteText: 'Chess invitation',
+  };
+  const classicGames = {
+    gomoku: { name: 'Gomoku', state: createGomokuState, text: 'Gomoku invitation', config: { boardSize: 9 } },
+    reversi: { name: 'Reversi', state: createReversiState, text: 'Reversi invitation', config: { boardSize: 8 } },
+    mancala: { name: 'Mancala', state: createMancalaState, text: 'Mancala invitation', config: { pits: 6, startingStones: 4 } },
+    checkers: { name: 'Checkers', state: createCheckersState, text: 'Checkers invitation', config: { boardSize: 8 } },
+    'sea-battle': { name: 'Sea Battle', state: createSeaBattleState, text: 'Sea Battle invitation', config: { boardSize: 8, hiddenFleet: true } },
+    'crazy-eights': { name: 'Crazy Eights', state: createCrazyEightsState, text: 'Crazy Eights invitation', config: { cardsPerPlayer: 7, hiddenHands: true } },
+    darts: { name: 'Darts', state: createDartsState, text: 'Darts invitation', config: { startingScore: 301, dartsPerTurn: 3 } },
+    archery: { name: 'Archery', state: createArcheryState, text: 'Archery invitation', config: { ends: 3, arrowsPerTurn: 3 } },
+    basketball: { name: 'Basketball', state: createBasketballState, text: 'Basketball invitation', config: { targetScore: 21 } },
+    'cup-pong': { name: 'Cup Pong', state: createCupPongState, text: 'Cup Pong invitation', config: { cups: 6 } },
+  };
+  const classic = classicGames[gameType];
+  if (classic) return {
+    rulesetVersion: CLASSIC_GAMES_RULESET_VERSION,
+    gameConfig: { name: classic.name, ...classic.config },
+    createState: classic.state,
+    inviteText: classic.text,
   };
   if (gameType === 'mini-golf') {
     const map = getMiniGolfMap(mapId);
@@ -104,6 +154,7 @@ function isDirectConversation(chat) {
 
 function matchResponse(database, match, viewerId = null) {
   const viewerRole = viewerId === match.player1Id ? 'CREATOR' : viewerId === match.player2Id ? 'INVITEE' : null;
+  const viewerMark = viewerId === match.player1Id ? 1 : viewerId === match.player2Id ? 2 : null;
   return {
     id: match.id,
     conversationId: match.conversationId,
@@ -119,7 +170,7 @@ function matchResponse(database, match, viewerId = null) {
     currentTurn: match.currentTurn,
     revision: match.revision,
     gameConfig: match.gameConfig,
-    authoritativeState: match.authoritativeState,
+    authoritativeState: viewerMark ? projectClassicGameState(match.gameType, match.authoritativeState, viewerMark) : match.authoritativeState,
     winnerId: match.winnerId,
     createdAt: match.createdAt,
     updatedAt: match.updatedAt,
@@ -314,6 +365,40 @@ export const getConversationMatches = async (req, res) => {
   return res.status(200).json({ matches });
 };
 
+function publicGameSummary(database, userId) {
+  const matches = database.games.filter((match) => match.player1Id === userId || match.player2Id === userId);
+  const resolved = matches.filter((match) => ['COMPLETED', 'DRAW', 'FORFEITED'].includes(match.status));
+  const wins = resolved.filter((match) => match.winnerId === userId).length;
+  const draws = resolved.filter((match) => match.status === 'DRAW').length;
+  const byGame = Object.fromEntries([...new Set(resolved.map((match) => match.gameType))].map((gameType) => {
+    const games = resolved.filter((match) => match.gameType === gameType);
+    return [gameType, { played: games.length, wins: games.filter((match) => match.winnerId === userId).length }];
+  }));
+  const history = resolved
+    .sort((first, second) => new Date(second.completedAt || second.updatedAt) - new Date(first.completedAt || first.updatedAt))
+    .slice(0, 5)
+    .map((match) => ({ id: match.id, gameType: match.gameType, status: match.status, won: match.winnerId === userId, draw: match.status === 'DRAW', completedAt: match.completedAt || match.updatedAt }));
+  return { played: resolved.length, wins, losses: Math.max(0, resolved.length - wins - draws), draws, byGame, history };
+}
+
+export const getGameProfile = async (req, res) => {
+  const database = await getDatabase();
+  const user = findUser(database, req.params.userId);
+  if (!user) return sendResult(res, error('NOT_FOUND', 'Profile not found.', 404));
+  return res.status(200).json({ stats: publicGameSummary(database, user._id) });
+};
+
+export const getGameLeaderboard = async (req, res) => {
+  const database = await getDatabase();
+  const leaderboard = database.users
+    .map((user) => ({ id: user._id, name: user.name, profilePic: user.profilePic, ...publicGameSummary(database, user._id) }))
+    .filter((entry) => entry.played)
+    .sort((first, second) => second.wins - first.wins || second.played - first.played || first.name.localeCompare(second.name))
+    .slice(0, 20)
+    .map(({ id, name, profilePic, played, wins, draws }) => ({ id, name, profilePic, played, wins, draws }));
+  return res.status(200).json({ leaderboard });
+};
+
 function respondToInvite(status) {
   return async (req, res) => {
     const result = await updateDatabase((database) => {
@@ -347,6 +432,30 @@ function respondToInvite(status) {
 export const acceptMatch = respondToInvite('ACTIVE');
 export const declineMatch = respondToInvite('CANCELLED');
 
+function applyMatchAction(match, mark, actionType, payload = {}) {
+  const state = match.authoritativeState;
+  if (match.gameType === 'tic-tac-toe') return actionType === 'MOVE' ? applyTicTacToeMove(state, mark, payload.cell) : { error: 'INVALID_ACTION', message: 'Choose a valid Tic-Tac-Toe move.' };
+  if (match.gameType === 'connect-four') return actionType === 'DROP' ? applyConnectFourMove(state, mark, payload.column) : { error: 'INVALID_ACTION', message: 'Choose a Connect Four column.' };
+  if (match.gameType === 'dots-and-boxes') return actionType === 'EDGE' ? applyDotsAndBoxesMove(state, mark, payload.edge) : { error: 'INVALID_ACTION', message: 'Choose an available line.' };
+  if (match.gameType === 'mini-golf') return actionType === 'SHOT' ? applyMiniGolfShot(state, mark, payload) : { error: 'INVALID_ACTION', message: 'Choose a valid Mini Golf shot.' };
+  if (match.gameType === 'filler') return actionType === 'COLOR' ? applyFillerMove(state, mark, payload.color) : { error: 'INVALID_ACTION', message: 'Choose a colour.' };
+  if (match.gameType === 'word-hunt') return actionType === 'WORD' ? applyWordHuntWord(state, mark, payload.path) : { error: 'INVALID_ACTION', message: 'Trace a word.' };
+  if (match.gameType === 'knockout') return actionType === 'PLAN' ? applyKnockoutPlan(state, mark, payload.plans) : { error: 'INVALID_ACTION', message: 'Plan every surviving seal move.' };
+  if (match.gameType === 'crazy-8-ball') return actionType === 'SHOT' ? applyEightBallShot(state, mark, payload) : { error: 'INVALID_ACTION', message: 'Take a cue shot.' };
+  if (match.gameType === 'gomoku') return actionType === 'MOVE' ? applyGomokuMove(state, mark, payload.row, payload.column) : { error: 'INVALID_ACTION', message: 'Choose a Gomoku point.' };
+  if (match.gameType === 'reversi') return actionType === 'MOVE' ? applyReversiMove(state, mark, payload.row, payload.column) : { error: 'INVALID_ACTION', message: 'Choose a Reversi point.' };
+  if (match.gameType === 'mancala') return actionType === 'PIT' ? applyMancalaMove(state, mark, payload.pit) : { error: 'INVALID_ACTION', message: 'Choose a Mancala pit.' };
+  if (match.gameType === 'checkers') return actionType === 'MOVE' ? applyCheckersMove(state, mark, payload.from, payload.to) : { error: 'INVALID_ACTION', message: 'Choose a checker move.' };
+  if (match.gameType === 'sea-battle') return actionType === 'SHOT' ? applySeaBattleShot(state, mark, payload.row, payload.column) : { error: 'INVALID_ACTION', message: 'Choose a sea square.' };
+  if (match.gameType === 'crazy-eights') return ['PLAY', 'DRAW'].includes(actionType) ? applyCrazyEightsAction(state, mark, actionType, payload) : { error: 'INVALID_ACTION', message: 'Play a card or draw one.' };
+  if (match.gameType === 'darts') return actionType === 'THROW' ? applyDartsThrow(state, mark, payload.x, payload.y) : { error: 'INVALID_ACTION', message: 'Aim a dart.' };
+  if (match.gameType === 'archery') return actionType === 'SHOT' ? applyArcheryShot(state, mark, payload.x, payload.y) : { error: 'INVALID_ACTION', message: 'Aim an arrow.' };
+  if (match.gameType === 'basketball') return actionType === 'SHOT' ? applyBasketballShot(state, mark, payload.x, payload.y) : { error: 'INVALID_ACTION', message: 'Aim at the hoop.' };
+  if (match.gameType === 'cup-pong') return actionType === 'SHOT' ? applyCupPongShot(state, mark, payload.x, payload.y) : { error: 'INVALID_ACTION', message: 'Aim at the cup rack.' };
+  if (match.gameType === 'chess') return actionType === 'MOVE' ? applyChessMove(state, mark, payload.from, payload.to, payload.promotion) : { error: 'INVALID_ACTION', message: 'Choose a legal chess move.' };
+  return { error: 'INVALID_ACTION', message: 'This game is unavailable.' };
+}
+
 export const submitAction = async (req, res) => {
   const { actionId, expectedRevision, turnNumber, actionType, actionPayload, clientRulesetVersion } = req.body;
   if (typeof actionId !== 'string' || actionId.length < 8 || actionId.length > 100) {
@@ -374,23 +483,7 @@ export const submitAction = async (req, res) => {
     if (turnNumber !== match.currentTurn || match.activePlayerId !== req.rootUserId) return noDatabaseWrite(error('NOT_YOUR_TURN', 'Wait for the other player to move.', 409));
 
     const mark = match.player1Id === req.rootUserId ? 1 : 2;
-    const action = match.gameType === 'tic-tac-toe'
-      ? actionType === 'MOVE' ? applyTicTacToeMove(match.authoritativeState, mark, actionPayload?.cell) : { error: 'INVALID_ACTION', message: 'Choose a valid Tic-Tac-Toe move.' }
-      : match.gameType === 'connect-four'
-        ? actionType === 'DROP' ? applyConnectFourMove(match.authoritativeState, mark, actionPayload?.column) : { error: 'INVALID_ACTION', message: 'Choose a Connect Four column.' }
-        : match.gameType === 'dots-and-boxes'
-          ? actionType === 'EDGE' ? applyDotsAndBoxesMove(match.authoritativeState, mark, actionPayload?.edge) : { error: 'INVALID_ACTION', message: 'Choose an available line.' }
-      : match.gameType === 'mini-golf'
-        ? actionType === 'SHOT' ? applyMiniGolfShot(match.authoritativeState, mark, actionPayload) : { error: 'INVALID_ACTION', message: 'Choose a valid Mini Golf shot.' }
-        : match.gameType === 'filler'
-          ? actionType === 'COLOR' ? applyFillerMove(match.authoritativeState, mark, actionPayload?.color) : { error: 'INVALID_ACTION', message: 'Choose a colour.' }
-          : match.gameType === 'word-hunt'
-            ? actionType === 'WORD' ? applyWordHuntWord(match.authoritativeState, mark, actionPayload?.path) : { error: 'INVALID_ACTION', message: 'Trace a word.' }
-            : match.gameType === 'knockout'
-            ? actionType === 'PLAN' ? applyKnockoutPlan(match.authoritativeState, mark, actionPayload?.plans) : { error: 'INVALID_ACTION', message: 'Plan all three seal moves.' }
-              : match.gameType === 'crazy-8-ball'
-                ? actionType === 'SHOT' ? applyEightBallShot(match.authoritativeState, mark, actionPayload) : { error: 'INVALID_ACTION', message: 'Take a cue shot.' }
-                : { error: 'INVALID_ACTION', message: 'This game is unavailable.' };
+    const action = applyMatchAction(match, mark, actionType, actionPayload);
     if (action.error) return noDatabaseWrite(error(action.error, action.message));
 
     const now = new Date().toISOString();

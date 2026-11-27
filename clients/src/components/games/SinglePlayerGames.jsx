@@ -2,6 +2,12 @@ import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 export const singlePlayerGames = [
+  { id: 'daily-2048', name: '2048', detail: 'Build the highest tile', source: 'cl2048.html', icon: '2048', palette: 'gold' },
+  { id: 'daily-minesweeper', name: 'Minesweeper', detail: 'Clear the field without a mine', source: 'clminesweeperplus.html', icon: 'MINE', palette: 'mint' },
+  { id: 'daily-block-blast', name: 'Block Blast Puzzle', detail: 'Place blocks and clear lines', source: 'clblockblast.html', icon: 'BLOCK', palette: 'violet' },
+  { id: 'daily-archery', name: 'Archery World Tour', detail: 'Practice your aim solo', source: 'clarcheryworldtour.html', icon: 'BOW', palette: 'coral' },
+  { id: 'daily-memory-match', name: 'Memory Match', detail: 'Find all eight pairs', source: 'daily-memory-match.html', icon: 'PAIR', palette: 'sky' },
+  { id: 'daily-target-practice', name: 'Target Practice', detail: 'Ten shots at the bullseye', source: 'daily-target-practice.html', icon: 'AIM', palette: 'rose' },
   { id: '10-bullets', name: '10 Bullets', detail: 'Chain together every shot', source: '10-bullets.html', icon: '10X', palette: 'rose' },
   { id: '10-minutes-till-dawn', name: '10 Minutes Till Dawn', detail: 'Survive the night against endless enemies', source: 'cl10minutestildawn.html', icon: '10M', palette: 'violet' },
   { id: 'crazy-motorcycle', name: 'Crazy Motorcycle', detail: 'Race across tricky tracks', source: 'clcrazymotorcycle.html', icon: 'MOTO', palette: 'coral' },

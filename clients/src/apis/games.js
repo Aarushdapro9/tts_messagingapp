@@ -14,6 +14,16 @@ export async function createGameMatch(chatId, gameType, mapId) {
   return data;
 }
 
+export async function fetchGameProfile(userId) {
+  const { data } = await api().get(`/api/games/profile/${userId}`);
+  return data.stats;
+}
+
+export async function fetchGameLeaderboard() {
+  const { data } = await api().get('/api/games/leaderboard');
+  return data.leaderboard || [];
+}
+
 export async function fetchGameMatch(matchId) {
   const { data } = await api().get(`/api/games/matches/${matchId}`);
   return data.match;

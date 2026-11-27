@@ -4,7 +4,7 @@ import { acceptGameMatch, createGameMatch, declineGameMatch, fetchGameMatch, for
 
 function playerName(player) { return player?.name || 'Player'; }
 function gameName(gameType) {
-  return ({ 'mini-golf': 'Mini Golf', 'tic-tac-toe': 'Tic-Tac-Toe', 'connect-four': 'Connect Four', 'dots-and-boxes': 'Dots and Boxes', knockout: 'Knockout', 'crazy-8-ball': 'Crazy 8 Ball', 'word-hunt': 'Word Hunt', filler: 'Filler' })[gameType] || 'Game';
+  return ({ 'mini-golf': 'Mini Golf', 'tic-tac-toe': 'Tic-Tac-Toe', 'connect-four': 'Connect Four', 'dots-and-boxes': 'Dots and Boxes', knockout: 'Knockout', 'crazy-8-ball': 'Crazy 8 Ball', 'word-hunt': 'Word Hunt', filler: 'Filler', 'sea-battle': 'Sea Battle', checkers: 'Checkers', mancala: 'Mancala', gomoku: 'Gomoku', reversi: 'Reversi', darts: 'Darts 301', archery: 'Archery', 'crazy-eights': 'Crazy Eights', chess: 'Chess', basketball: 'Basketball', 'cup-pong': 'Cup Pong' })[gameType] || 'Game';
 }
 
 const FILLER_COLORS = {
@@ -203,6 +203,77 @@ function DotsAndBoxesBoard({ match, activeUserId, acting, onEdge }) {
   </div><p className='game-result'>{canPlay ? 'Draw one line. Completing a box gives you another move.' : 'Waiting for the other player.'}</p></div>;
 }
 
+function PointBoard({ match, activeUserId, acting, onAction }) {
+  const state = match.authoritativeState;
+  const isReversi = match.gameType === 'reversi'; const size = isReversi ? 8 : 9;
+  const canPlay = match.status === 'ACTIVE' && match.activePlayerId === activeUserId && !acting;
+  if (!Array.isArray(state?.board) || state.board.length !== size) return <p className='game-result'>Loading the board...</p>;
+  return <div className={`point-board point-board-${match.gameType}`}><div className='point-board-grid' style={{ gridTemplateColumns: `repeat(${size}, 1fr)` }}>{state.board.flatMap((row, rowIndex) => row.map((mark, columnIndex) => <button key={`${rowIndex}-${columnIndex}`} type='button' disabled={!canPlay || Boolean(mark)} onClick={() => onAction('MOVE', { row: rowIndex, column: columnIndex })} className={`point-cell point-cell-${mark} ${state.lastMove?.row === rowIndex && state.lastMove?.column === columnIndex ? 'point-last' : ''}`} aria-label={`Row ${rowIndex + 1}, column ${columnIndex + 1}`}>{mark ? <i /> : ''}</button>))}</div><p className='game-result'>{canPlay ? (isReversi ? 'Choose a square that flips at least one opposing disk.' : 'Place a stone to make five in a row.') : 'Waiting for the other player.'}</p></div>;
+}
+
+function MancalaBoard({ match, activeUserId, acting, onAction }) {
+  const state = match.authoritativeState; const canPlay = match.status === 'ACTIVE' && match.activePlayerId === activeUserId && !acting;
+  if (!Array.isArray(state?.pits) || !Array.isArray(state?.stores)) return <p className='game-result'>Loading the Mancala board...</p>;
+  const pit = (owner, index) => <button key={`${owner}-${index}`} type='button' className='mancala-pit' disabled={!canPlay || owner !== (match.player1?._id === activeUserId ? 1 : 2) || !state.pits[owner - 1][index]} onClick={() => onAction('PIT', { pit: index })}>{state.pits[owner - 1][index]}</button>;
+  return <div className='mancala-game'><div className='mancala-store'><span>{playerName(match.player2)}</span><b>{state.stores[1]}</b></div><div className='mancala-pits mancala-top'>{[...state.pits[1]].reverse().map((_, index) => pit(2, 5 - index))}</div><div className='mancala-pits'>{state.pits[0].map((_, index) => pit(1, index))}</div><div className='mancala-store mancala-store-own'><span>{playerName(match.player1)}</span><b>{state.stores[0]}</b></div><p className='game-result'>{canPlay ? 'Choose a pit with stones. Landing in your store gives another move.' : 'Waiting for the other player.'}</p></div>;
+}
+
+function CheckersBoard({ match, activeUserId, acting, onAction }) {
+  const state = match.authoritativeState; const [selected, setSelected] = useState(null); const mine = match.player1?._id === activeUserId ? 1 : 2;
+  const canPlay = match.status === 'ACTIVE' && match.activePlayerId === activeUserId && !acting;
+  useEffect(() => setSelected(null), [match.revision]);
+  if (!Array.isArray(state?.board) || state.board.length !== 8) return <p className='game-result'>Loading the Checkers board...</p>;
+  const click = (row, column) => { const piece = state.board[row][column]; const owner = piece % 10; if (!canPlay) return; if (owner === mine) { setSelected({ row, column }); return; } if (selected) onAction('MOVE', { from: selected, to: { row, column } }); };
+  return <div className='checkers-game'><div className='checkers-board'>{state.board.flatMap((row, rowIndex) => row.map((piece, columnIndex) => <button type='button' key={`${rowIndex}-${columnIndex}`} onClick={() => click(rowIndex, columnIndex)} disabled={!canPlay} className={`checkers-cell ${(rowIndex + columnIndex) % 2 ? 'checkers-dark' : ''} ${selected?.row === rowIndex && selected?.column === columnIndex ? 'checkers-selected' : ''}`}>{piece ? <i className={`checker checker-${piece % 10} ${piece > 10 ? 'checker-king' : ''}`}>{piece > 10 ? 'K' : ''}</i> : ''}</button>))}</div><p className='game-result'>{canPlay ? (state.continuation ? 'Continue your capture with the highlighted checker.' : 'Select one of your checkers, then choose its destination.') : 'Waiting for the other player.'}</p></div>;
+}
+
+function SeaBattleBoard({ match, activeUserId, acting, onAction }) {
+  const state = match.authoritativeState; const canPlay = match.status === 'ACTIVE' && match.activePlayerId === activeUserId && !acting;
+  if (!Array.isArray(state?.ownFleet)) return <p className='game-result'>Loading your fleet...</p>;
+  const cell = (row, column, own) => { const key = `${row}:${column}`; const hit = own ? state.ownHits.includes(key) : state.opponentHits.includes(key); const miss = own ? state.ownMisses.includes(key) : state.opponentMisses.includes(key); const ship = own && state.ownFleet.includes(key); return <button key={key} type='button' disabled={own || !canPlay || hit || miss} onClick={() => onAction('SHOT', { row, column })} className={`sea-cell ${ship ? 'sea-ship' : ''} ${hit ? 'sea-hit' : ''} ${miss ? 'sea-miss' : ''}`} aria-label={`${own ? 'Your' : 'Opponent'} sea row ${row + 1} column ${column + 1}`} />; };
+  return <div className='sea-battle-game'><div><b>Your fleet</b><div className='sea-grid'>{Array.from({ length: 8 }, (_, row) => Array.from({ length: 8 }, (_, column) => cell(row, column, true)))}</div></div><div><b>Opponent waters</b><div className='sea-grid'>{Array.from({ length: 8 }, (_, row) => Array.from({ length: 8 }, (_, column) => cell(row, column, false)))}</div></div><p className='game-result'>{canPlay ? 'Choose a square to fire. Red is a hit; white is a miss.' : 'Waiting for the other player to fire.'}</p></div>;
+}
+
+function CrazyEightsBoard({ match, activeUserId, acting, onAction }) {
+  const state = match.authoritativeState; const [suit, setSuit] = useState('hearts'); const canPlay = match.status === 'ACTIVE' && match.activePlayerId === activeUserId && !acting;
+  if (!Array.isArray(state?.hand)) return <p className='game-result'>Loading your cards...</p>;
+  const info = (card) => { const [rank, cardSuit] = card.split(':'); return { rank, suit: cardSuit }; };
+  return <div className='crazy-eights-game'><div className='card-status'><span>Opponent: {state.opponentCount} cards</span><span>Deck: {state.deckCount}</span></div><div className='discard-card'><b>{state.discard?.replace(':', ' ')}</b><small>Suit: {state.currentSuit}</small></div><div className='suit-picker'>{['hearts', 'diamonds', 'clubs', 'spades'].map((item) => <button key={item} type='button' className={suit === item ? 'suit-active' : ''} onClick={() => setSuit(item)}>{item.slice(0, 1).toUpperCase()}</button>)}</div><div className='card-hand'>{state.hand.map((card) => { const parsed = info(card); const playable = parsed.rank === '8' || parsed.suit === state.currentSuit; return <button key={card} type='button' disabled={!canPlay || !playable} className={`playing-card card-${parsed.suit}`} onClick={() => onAction('PLAY', { card, suit })}>{parsed.rank}<small>{parsed.suit.slice(0, 1).toUpperCase()}</small></button>; })}</div><button type='button' className='game-primary-action' disabled={!canPlay} onClick={() => onAction('DRAW', {})}>Draw card</button><p className='game-result'>{canPlay ? 'Match the active suit, or play an 8 and choose the next suit.' : 'Waiting for the other player.'}</p></div>;
+}
+
+function TargetGame({ match, activeUserId, acting, onAction }) {
+  const boardRef = useRef(null); const state = match.authoritativeState; const isDarts = match.gameType === 'darts'; const isArchery = match.gameType === 'archery'; const isCupPong = match.gameType === 'cup-pong'; const mine = match.player1?._id === activeUserId ? 1 : 2; const canPlay = match.status === 'ACTIVE' && match.activePlayerId === activeUserId && !acting;
+  if (!state) return <p className='game-result'>Loading the target...</p>;
+  const shoot = (event) => { if (!canPlay) return; const box = boardRef.current?.getBoundingClientRect(); if (!box) return; const x = ((event.clientX - box.left) / box.width) * 2 - 1; const y = ((event.clientY - box.top) / box.height) * 2 - 1; onAction(isDarts ? 'THROW' : 'SHOT', { x, y }); };
+  const score = state.scores || [0, 0]; const opposingCups = state.cups?.[mine === 1 ? 1 : 0] || []; const label = isDarts ? 'throw your dart' : isArchery ? 'shoot your arrow' : isCupPong ? 'toss the ball' : 'shoot the ball';
+  return <div className='target-game'><div className='target-score'>{isCupPong ? <><span>{playerName(match.player1)} cups: {state.cups?.[0]?.filter(Boolean).length ?? 0}</span><span>{playerName(match.player2)} cups: {state.cups?.[1]?.filter(Boolean).length ?? 0}</span></> : <><span>{playerName(match.player1)}: {score[0]}</span><span>{playerName(match.player2)}: {score[1]}</span></>}</div>{isArchery && <p className='target-wind'>Wind: {state.wind > 0 ? '→' : '←'} {Math.abs(state.wind || 0).toFixed(2)}</p>}<button ref={boardRef} type='button' className={`target-board ${isDarts ? 'dartboard' : isArchery ? 'archery-target' : isCupPong ? 'cup-pong-target' : 'basketball-target'}`} disabled={!canPlay} onClick={shoot} aria-label={`Aim to ${label}`}>{isCupPong ? opposingCups.map((cup, index) => <i key={index} className={cup ? `cup cup-${index}` : `cup cup-${index} cup-down`} />) : <><i /><i /><i /><i /><i /></>}</button><p className='game-result'>{canPlay ? `Tap the target to ${label}.${isDarts ? ` ${3 - state.dartsThisTurn} dart(s) left this turn.` : isArchery ? ` ${3 - state.arrowsThisTurn} arrow(s) left this turn.` : isCupPong ? ' Land a cup to remove it.' : ' Reach 21 points to win.'}` : 'Waiting for the other player.'}</p></div>;
+}
+
+const chessSymbols = { p: '♟', r: '♜', n: '♞', b: '♝', q: '♛', k: '♚', P: '♙', R: '♖', N: '♘', B: '♗', Q: '♕', K: '♔' };
+function chessBoardFromFen(fen) {
+  const rows = fen?.split(' ')[0]?.split('/'); if (!Array.isArray(rows) || rows.length !== 8) return null;
+  return rows.map((row) => [...row].flatMap((cell) => Number.isInteger(Number(cell)) ? Array(Number(cell)).fill(null) : [cell]));
+}
+function ChessBoard({ match, activeUserId, acting, onAction }) {
+  const state = match.authoritativeState; const board = chessBoardFromFen(state?.fen); const [selected, setSelected] = useState(null); const mine = match.player1?._id === activeUserId ? 'white' : 'black';
+  const canPlay = match.status === 'ACTIVE' && match.activePlayerId === activeUserId && !acting;
+  useEffect(() => setSelected(null), [match.revision]);
+  if (!board?.every((row) => row.length === 8)) return <p className='game-result'>Loading the Chess board...</p>;
+  const square = (row, column) => `${String.fromCharCode(97 + column)}${8 - row}`;
+  const click = (row, column) => { const piece = board[row][column]; const own = piece && ((mine === 'white') === (piece === piece.toUpperCase())); if (!canPlay) return; if (own) { setSelected(square(row, column)); return; } if (selected) onAction('MOVE', { from: selected, to: square(row, column), promotion: 'q' }); };
+  return <div className='chess-game'><div className='chess-board'>{board.flatMap((row, rowIndex) => row.map((piece, columnIndex) => { const id = square(rowIndex, columnIndex); return <button key={id} type='button' disabled={!canPlay} onClick={() => click(rowIndex, columnIndex)} className={`chess-cell ${(rowIndex + columnIndex) % 2 ? 'chess-dark' : 'chess-light'} ${selected === id ? 'chess-selected' : ''} ${state.lastMove?.from === id || state.lastMove?.to === id ? 'chess-last' : ''}`}>{piece ? <span className={piece === piece.toUpperCase() ? 'chess-white' : 'chess-black'}>{chessSymbols[piece]}</span> : ''}</button>; }))}</div><p className='game-result'>{canPlay ? 'Select one of your pieces, then select a legal destination. Promotions become queens automatically.' : 'Waiting for the other player.'}</p></div>;
+}
+
+function ClassicGame({ match, activeUserId, acting, onAction }) {
+  if (['gomoku', 'reversi'].includes(match.gameType)) return <PointBoard match={match} activeUserId={activeUserId} acting={acting} onAction={onAction} />;
+  if (match.gameType === 'mancala') return <MancalaBoard match={match} activeUserId={activeUserId} acting={acting} onAction={onAction} />;
+  if (match.gameType === 'checkers') return <CheckersBoard match={match} activeUserId={activeUserId} acting={acting} onAction={onAction} />;
+  if (match.gameType === 'sea-battle') return <SeaBattleBoard match={match} activeUserId={activeUserId} acting={acting} onAction={onAction} />;
+  if (match.gameType === 'crazy-eights') return <CrazyEightsBoard match={match} activeUserId={activeUserId} acting={acting} onAction={onAction} />;
+  if (match.gameType === 'chess') return <ChessBoard match={match} activeUserId={activeUserId} acting={acting} onAction={onAction} />;
+  return <TargetGame match={match} activeUserId={activeUserId} acting={acting} onAction={onAction} />;
+}
+
 function FillerBoard({ match, activeUserId, acting, onAction }) {
   const state = match.authoritativeState;
   if (!Array.isArray(state?.board) || !Array.isArray(state?.owners)) return <p className='game-result'>Loading the Filler board...</p>;
@@ -372,6 +443,7 @@ export default function GameScreen({ matchId, initialMatch = null, activeUserId,
   const isTicTacToe = match?.gameType === 'tic-tac-toe';
   const isConnectFour = match?.gameType === 'connect-four';
   const isDotsAndBoxes = match?.gameType === 'dots-and-boxes';
+  const isClassicGame = ['gomoku', 'reversi', 'mancala', 'checkers', 'sea-battle', 'crazy-eights', 'darts', 'archery', 'chess', 'basketball', 'cup-pong'].includes(match?.gameType);
 
   return <div className='game-screen-backdrop' role='presentation'><section className={`game-screen ${isMiniGolf ? 'mini-golf-screen' : ''}`} role='dialog' aria-modal='true' aria-label={`${gameName(match?.gameType)} match`}>
     <div className='game-screen-top'><header><div><span className='game-eyebrow'>GAMES</span><h2>{gameName(match?.gameType)}</h2><p>{status}</p></div><button type='button' onClick={onClose} aria-label='Return to chat'>x</button></header>
@@ -379,7 +451,7 @@ export default function GameScreen({ matchId, initialMatch = null, activeUserId,
     {loading ? <div className='game-loading'>Loading match...</div> : match && <>
       {match.status === 'INVITED' && isInvitee && <div className='game-invite-actions'><button type='button' disabled={acting} onClick={() => answerInvite(true)}>Accept</button><button type='button' disabled={acting} onClick={() => answerInvite(false)}>Decline</button></div>}
       {match.status === 'INVITED' && !isInvitee && <p className='game-waiting'>Waiting for {playerName(match.player2)} to accept.</p>}
-      {match.status !== 'INVITED' && (isMiniGolf ? <MiniGolfCourse match={match} activeUserId={activeUserId} acting={acting} onShot={(shot) => submitAction('SHOT', shot)} /> : isTicTacToe ? <TicTacToeBoard match={match} activeUserId={activeUserId} acting={acting} onMove={(cell) => submitAction('MOVE', { cell })} /> : isConnectFour ? <ConnectFourBoard match={match} activeUserId={activeUserId} acting={acting} onDrop={(column) => submitAction('DROP', { column })} /> : isDotsAndBoxes ? <DotsAndBoxesBoard match={match} activeUserId={activeUserId} acting={acting} onEdge={(edge) => submitAction('EDGE', { edge })} /> : <NativeArcadeGame match={match} activeUserId={activeUserId} acting={acting} onAction={submitAction} />)}
+      {match.status !== 'INVITED' && (isMiniGolf ? <MiniGolfCourse match={match} activeUserId={activeUserId} acting={acting} onShot={(shot) => submitAction('SHOT', shot)} /> : isTicTacToe ? <TicTacToeBoard match={match} activeUserId={activeUserId} acting={acting} onMove={(cell) => submitAction('MOVE', { cell })} /> : isConnectFour ? <ConnectFourBoard match={match} activeUserId={activeUserId} acting={acting} onDrop={(column) => submitAction('DROP', { column })} /> : isDotsAndBoxes ? <DotsAndBoxesBoard match={match} activeUserId={activeUserId} acting={acting} onEdge={(edge) => submitAction('EDGE', { edge })} /> : isClassicGame ? <ClassicGame match={match} activeUserId={activeUserId} acting={acting} onAction={submitAction} /> : <NativeArcadeGame match={match} activeUserId={activeUserId} acting={acting} onAction={submitAction} />)}
       {match.status === 'ACTIVE' && <button type='button' className='game-forfeit' onClick={forfeit} disabled={acting}>Forfeit match</button>}
       {match.status !== 'ACTIVE' && match.status !== 'INVITED' && <div className='game-result'>{match.status === 'EXPIRED' ? 'This unanswered invitation expired after one hour.' : 'This result is saved in your conversation.'}<button type='button' className='game-rematch' disabled={acting} onClick={rematch}>Request rematch</button></div>}</>}
   </section></div>;

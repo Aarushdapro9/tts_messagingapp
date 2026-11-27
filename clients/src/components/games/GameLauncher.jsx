@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
-import { createGameMatch } from '../../apis/games';
+import { createGameMatch, fetchGameLeaderboard } from '../../apis/games';
 import { createReport } from '../../apis/admin';
 import { openSinglePlayerGameOnMobile, singlePlayerGames, SinglePlayerGameScreen } from './SinglePlayerGames';
 import { useGameFavorites } from './gameFavorites';
@@ -14,6 +14,17 @@ const multiplayerGames = [
   { id: 'crazy-8-ball', name: 'Crazy 8 Ball', detail: 'Server-checked cue shots', icon: '8B', available: true },
   { id: 'word-hunt', name: 'Word Hunt', detail: 'Find connected words', icon: 'WORD', available: true },
   { id: 'filler', name: 'Filler', detail: 'Claim the colour board', icon: 'FILL', available: true },
+  { id: 'sea-battle', name: 'Sea Battle', detail: 'Find the hidden fleet', icon: 'SEA', available: true },
+  { id: 'checkers', name: 'Checkers', detail: 'Capture every piece', icon: 'CHK', available: true },
+  { id: 'mancala', name: 'Mancala', detail: 'Sow stones and capture', icon: 'MNC', available: true },
+  { id: 'gomoku', name: 'Gomoku', detail: 'Make five in a row', icon: 'GO5', available: true },
+  { id: 'reversi', name: 'Reversi', detail: 'Flip the whole board', icon: 'REV', available: true },
+  { id: 'darts', name: 'Darts 301', detail: 'Aim three darts a turn', icon: 'DART', available: true },
+  { id: 'archery', name: 'Archery', detail: 'Account for the wind', icon: 'BOW', available: true },
+  { id: 'crazy-eights', name: 'Crazy Eights', detail: 'Match the suit or play an 8', icon: '8', available: true },
+  { id: 'chess', name: 'Chess', detail: 'Full legal-move validation', icon: '♜', available: true },
+  { id: 'basketball', name: 'Basketball', detail: 'First to 21 points', icon: 'HOOP', available: true },
+  { id: 'cup-pong', name: 'Cup Pong', detail: 'Clear the opponent cups', icon: 'CUP', available: true },
 ];
 
 const miniGolfMaps = [
@@ -30,6 +41,7 @@ export default function GameLauncher({ chatId, onMatchCreated }) {
   const [gameSearch, setGameSearch] = useState('');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [mobileOnly, setMobileOnly] = useState(false);
+  const [leaderboard, setLeaderboard] = useState([]);
   const { favoriteIds, isFavorite, toggleFavorite } = useGameFavorites();
 
   useEffect(() => {
@@ -38,6 +50,11 @@ export default function GameLauncher({ chatId, onMatchCreated }) {
       .then((games) => setArchiveGames(Array.isArray(games) ? games : []))
       .catch(() => setArchiveGames([]));
   }, []);
+
+  useEffect(() => {
+    if (!open || tab !== 'multiplayer' || leaderboard.length) return;
+    fetchGameLeaderboard().then(setLeaderboard).catch(() => setLeaderboard([]));
+  }, [open, tab, leaderboard.length]);
 
   const allSinglePlayerGames = useMemo(() => {
     const seenSources = new Set(singlePlayerGames.map((game) => game.source));
@@ -98,7 +115,7 @@ export default function GameLauncher({ chatId, onMatchCreated }) {
         <button type='button' role='tab' aria-selected={tab === 'multiplayer'} className={tab === 'multiplayer' ? 'game-catalog-tab-active' : ''} onClick={() => setTab('multiplayer')}>Multiplayer</button>
         <button type='button' role='tab' aria-selected={tab === 'single-player'} className={tab === 'single-player' ? 'game-catalog-tab-active' : ''} onClick={() => setTab('single-player')}>Single player</button>
       </div>
-      {tab === 'multiplayer' && multiplayerGames.map((game) => game.id === 'mini-golf' ? <div key={game.id} className='game-catalog-mini-golf'>
+      {tab === 'multiplayer' && <>{leaderboard.length > 0 && <section className='game-leaderboard'><b>Top players</b><ol>{leaderboard.slice(0, 3).map((entry, index) => <li key={entry.id}><span>#{index + 1} {entry.name}</span><strong>{entry.wins} wins</strong></li>)}</ol></section>}{multiplayerGames.map((game) => game.id === 'mini-golf' ? <div key={game.id} className='game-catalog-mini-golf'>
         <button type='button' className='game-catalog-card' disabled={creating} onClick={() => setChoosingMap((value) => !value)}>
           <span className='game-catalog-icon'>{game.icon}</span><span><b>{game.name}</b><small>{game.detail}</small></span><em>{choosingMap ? 'Hide courses' : 'Choose course'}</em>
         </button>
@@ -107,7 +124,7 @@ export default function GameLauncher({ chatId, onMatchCreated }) {
         </div>}
       </div> : <button key={game.id} type='button' className='game-catalog-card' disabled={!game.available || creating} onClick={() => start(game.id)}>
         <span className='game-catalog-icon'>{game.icon}</span><span><b>{game.name}</b><small>{game.detail}</small></span>{!game.available && <em>Coming soon</em>}
-      </button>)}
+      </button>)}</>}
       {tab === 'single-player' && <div className='single-player-catalog' role='tabpanel'>
         <p className='single-player-catalog-intro'>Choose a game to play on your own.</p>
         <input className='single-player-search' value={gameSearch} onChange={(event) => setGameSearch(event.target.value)} type='search' placeholder='Search games' aria-label='Search single-player games' />
