@@ -4,7 +4,7 @@ import { acceptGameMatch, createGameMatch, declineGameMatch, fetchGameMatch, for
 
 function playerName(player) { return player?.name || 'Player'; }
 function gameName(gameType) {
-  return ({ 'mini-golf': 'Mini Golf', 'tic-tac-toe': 'Tic-Tac-Toe', knockout: 'Knockout', 'crazy-8-ball': 'Crazy 8 Ball', 'word-hunt': 'Word Hunt', filler: 'Filler' })[gameType] || 'Game';
+  return ({ 'mini-golf': 'Mini Golf', 'tic-tac-toe': 'Tic-Tac-Toe', 'connect-four': 'Connect Four', 'dots-and-boxes': 'Dots and Boxes', knockout: 'Knockout', 'crazy-8-ball': 'Crazy 8 Ball', 'word-hunt': 'Word Hunt', filler: 'Filler' })[gameType] || 'Game';
 }
 
 const FILLER_COLORS = {
@@ -178,6 +178,31 @@ function TicTacToeBoard({ match, activeUserId, acting, onMove }) {
   return <div className='tic-tac-toe-board' aria-label='Tic-Tac-Toe board'>{board.map((mark, cell) => <button key={cell} type='button' disabled={acting || match.status !== 'ACTIVE' || match.activePlayerId !== activeUserId || Boolean(mark)} onClick={() => onMove(cell)} aria-label={`Square ${cell + 1}`} className={mark === 1 ? 'mark-x' : mark === 2 ? 'mark-o' : ''}>{mark === 1 ? 'X' : mark === 2 ? 'O' : ''}</button>)}</div>;
 }
 
+function ConnectFourBoard({ match, activeUserId, acting, onDrop }) {
+  const state = match?.authoritativeState;
+  const canPlay = match.status === 'ACTIVE' && match.activePlayerId === activeUserId && !acting;
+  if (!Array.isArray(state?.board) || state.board.length !== 6) return <p className='game-result'>Loading the Connect Four board...</p>;
+  return <div className='connect-four' aria-label='Connect Four board'>
+    <div className='connect-four-columns'>{Array.from({ length: 7 }, (_, column) => <button key={column} type='button' disabled={!canPlay || Boolean(state.board[0][column])} onClick={() => onDrop(column)} aria-label={`Drop token in column ${column + 1}`}>Drop</button>)}</div>
+    <div className='connect-four-board'>{state.board.flatMap((row, rowIndex) => row.map((mark, columnIndex) => <span key={`${rowIndex}-${columnIndex}`} className={`connect-four-slot connect-four-${mark} ${state.lastMove?.row === rowIndex && state.lastMove?.column === columnIndex ? 'connect-four-last' : ''}`} />))}</div>
+    <p className='game-result'>{canPlay ? 'Choose a column to drop your token.' : 'Waiting for the other player.'}</p>
+  </div>;
+}
+
+function DotsAndBoxesBoard({ match, activeUserId, acting, onEdge }) {
+  const state = match?.authoritativeState;
+  const canPlay = match.status === 'ACTIVE' && match.activePlayerId === activeUserId && !acting;
+  if (!Array.isArray(state?.edges) || state.edges.length !== 24 || !Array.isArray(state?.boxes) || state.boxes.length !== 9) return <p className='game-result'>Loading the Dots and Boxes board...</p>;
+  const horizontal = (row, column) => row * 3 + column;
+  const vertical = (row, column) => 12 + row * 4 + column;
+  const edge = (index, className) => <button key={index} type='button' className={`${className} dots-edge-${state.edges[index]}`} disabled={!canPlay || Boolean(state.edges[index])} onClick={() => onEdge(index)} aria-label='Draw line' />;
+  const line = (row) => <div className='dots-line-row'><i className='dots-dot' />{Array.from({ length: 3 }, (_, column) => <span className='dots-line-segment' key={`horizontal-${row}-${column}`}>{edge(horizontal(row, column), 'dots-edge dots-horizontal')}<i className='dots-dot' /></span>)}</div>;
+  const boxes = (row) => <div className='dots-box-row'>{Array.from({ length: 3 }, (_, column) => <span className={`dots-box dots-box-${state.boxes[row * 3 + column]}`} key={`box-${row}-${column}`}>{edge(vertical(row, column), 'dots-edge dots-vertical')}{column === 2 && edge(vertical(row, 3), 'dots-edge dots-vertical')}</span>)}</div>;
+  return <div className='dots-game'><div className='dots-score'><span>{playerName(match.player1)} {state.scores?.[0] || 0}</span><span>{playerName(match.player2)} {state.scores?.[1] || 0}</span></div><div className='dots-board'>
+    {Array.from({ length: 3 }, (_, row) => <div className='dots-stage' key={`stage-${row}`}>{line(row)}{boxes(row)}</div>)}{line(3)}
+  </div><p className='game-result'>{canPlay ? 'Draw one line. Completing a box gives you another move.' : 'Waiting for the other player.'}</p></div>;
+}
+
 function FillerBoard({ match, activeUserId, acting, onAction }) {
   const state = match.authoritativeState;
   if (!Array.isArray(state?.board) || !Array.isArray(state?.owners)) return <p className='game-result'>Loading the Filler board...</p>;
@@ -256,7 +281,7 @@ function KnockoutGame({ match, activeUserId, acting, onAction }) {
   const pieces = Array.isArray(state?.pieces) ? state.pieces : [];
   const myPieces = pieces.filter((piece) => piece.owner === mine);
   useEffect(() => { setPlans({}); aimRef.current = null; setAim(null); }, [match.revision]);
-  if (myPieces.length !== 3) return <p className='game-result'>The round is over. Waiting for the saved result...</p>;
+  if (!myPieces.length) return <p className='game-result'>Your seals are off the island. Waiting for the saved result...</p>;
   const startAim = (event) => {
     if (!canPlan) return;
     const point = pointOnPhysicsBoard(event, boardRef); if (!point) return;
@@ -275,7 +300,7 @@ function KnockoutGame({ match, activeUserId, acting, onAction }) {
     const point = pointOnPhysicsBoard(event, boardRef); aimRef.current = null; setAim(null); if (!point) return;
     const piece = myPieces.find((item) => item.id === current.pieceId); const dx = piece.x - point.x; const dy = piece.y - point.y; const pull = Math.hypot(dx, dy);
     if (pull < 14) return;
-    setPlans((currentPlans) => ({ ...currentPlans, [piece.id]: { pieceId: piece.id, angle: Math.atan2(dy, dx), power: Math.min(1, pull / 165) } }));
+    setPlans((currentPlans) => ({ ...currentPlans, [piece.id]: { pieceId: piece.id, angle: Math.atan2(dy, dx), power: Math.min(1, pull / 125) } }));
   };
   const submitPlans = () => onAction('PLAN', { plans: Object.values(plans) });
   const radius = state?.islandRadius || 270;
@@ -285,7 +310,7 @@ function KnockoutGame({ match, activeUserId, acting, onAction }) {
     {Object.values(plans).map((plan) => { const piece = pieces.find((item) => item.id === plan.pieceId); return piece ? <line key={plan.pieceId} className='knockout-planned-shot' x1={piece.x} y1={piece.y} x2={piece.x + Math.cos(plan.angle) * (55 + plan.power * 80)} y2={piece.y + Math.sin(plan.angle) * (55 + plan.power * 80)} /> : null; })}
     {aim && aimPiece && <><line className='physics-aim-pull' x1={aimPiece.x} y1={aimPiece.y} x2={aim.x} y2={aim.y} /><line className='physics-aim-shot' x1={aimPiece.x} y1={aimPiece.y} x2={aimPiece.x + (aimPiece.x - aim.x) * .75} y2={aimPiece.y + (aimPiece.y - aim.y) * .75} /></>}
     {pieces.map((piece) => <circle key={piece.id} className={`knockout-piece knockout-owner-${piece.owner} ${plans[piece.id] ? 'knockout-planned' : ''}`} cx={piece.x} cy={piece.y} r='18' />)}
-  </svg><div className='knockout-controls'><span>{Object.keys(plans).length}/3 seals planned</span><button type='button' disabled={!canPlan || Object.keys(plans).length !== 3} onClick={submitPlans}>Lock in all 3 moves</button><button type='button' disabled={!canPlan || !Object.keys(plans).length} onClick={() => setPlans({})}>Clear plans</button></div><p className='game-result'>{canPlan ? 'Pull back each of your three seals, then lock in the round.' : state?.plans?.[mine] ? 'Moves locked. Waiting for the other player to lock theirs.' : 'Wait for your turn to plan.'}</p></div>;
+  </svg><div className='knockout-controls'><span>{Object.keys(plans).length}/{myPieces.length} seals planned</span><button type='button' disabled={!canPlan || Object.keys(plans).length !== myPieces.length} onClick={submitPlans}>Lock in all moves</button><button type='button' disabled={!canPlan || !Object.keys(plans).length} onClick={() => setPlans({})}>Clear plans</button></div><p className='game-result'>{canPlan ? `Pull back each of your ${myPieces.length} surviving seals, then lock in the round.` : state?.plans?.[mine] ? 'Moves locked. Waiting for the other player to lock theirs.' : 'Wait for your turn to plan.'}</p></div>;
 }
 
 function PhysicsGame({ match, activeUserId, acting, onAction }) {
@@ -345,6 +370,8 @@ export default function GameScreen({ matchId, initialMatch = null, activeUserId,
   const isInvitee = match?.viewerRole === 'INVITEE';
   const isMiniGolf = match?.gameType === 'mini-golf';
   const isTicTacToe = match?.gameType === 'tic-tac-toe';
+  const isConnectFour = match?.gameType === 'connect-four';
+  const isDotsAndBoxes = match?.gameType === 'dots-and-boxes';
 
   return <div className='game-screen-backdrop' role='presentation'><section className={`game-screen ${isMiniGolf ? 'mini-golf-screen' : ''}`} role='dialog' aria-modal='true' aria-label={`${gameName(match?.gameType)} match`}>
     <div className='game-screen-top'><header><div><span className='game-eyebrow'>GAMES</span><h2>{gameName(match?.gameType)}</h2><p>{status}</p></div><button type='button' onClick={onClose} aria-label='Return to chat'>x</button></header>
@@ -352,7 +379,7 @@ export default function GameScreen({ matchId, initialMatch = null, activeUserId,
     {loading ? <div className='game-loading'>Loading match...</div> : match && <>
       {match.status === 'INVITED' && isInvitee && <div className='game-invite-actions'><button type='button' disabled={acting} onClick={() => answerInvite(true)}>Accept</button><button type='button' disabled={acting} onClick={() => answerInvite(false)}>Decline</button></div>}
       {match.status === 'INVITED' && !isInvitee && <p className='game-waiting'>Waiting for {playerName(match.player2)} to accept.</p>}
-      {match.status !== 'INVITED' && (isMiniGolf ? <MiniGolfCourse match={match} activeUserId={activeUserId} acting={acting} onShot={(shot) => submitAction('SHOT', shot)} /> : isTicTacToe ? <TicTacToeBoard match={match} activeUserId={activeUserId} acting={acting} onMove={(cell) => submitAction('MOVE', { cell })} /> : <NativeArcadeGame match={match} activeUserId={activeUserId} acting={acting} onAction={submitAction} />)}
+      {match.status !== 'INVITED' && (isMiniGolf ? <MiniGolfCourse match={match} activeUserId={activeUserId} acting={acting} onShot={(shot) => submitAction('SHOT', shot)} /> : isTicTacToe ? <TicTacToeBoard match={match} activeUserId={activeUserId} acting={acting} onMove={(cell) => submitAction('MOVE', { cell })} /> : isConnectFour ? <ConnectFourBoard match={match} activeUserId={activeUserId} acting={acting} onDrop={(column) => submitAction('DROP', { column })} /> : isDotsAndBoxes ? <DotsAndBoxesBoard match={match} activeUserId={activeUserId} acting={acting} onEdge={(edge) => submitAction('EDGE', { edge })} /> : <NativeArcadeGame match={match} activeUserId={activeUserId} acting={acting} onAction={submitAction} />)}
       {match.status === 'ACTIVE' && <button type='button' className='game-forfeit' onClick={forfeit} disabled={acting}>Forfeit match</button>}
       {match.status !== 'ACTIVE' && match.status !== 'INVITED' && <div className='game-result'>{match.status === 'EXPIRED' ? 'This unanswered invitation expired after one hour.' : 'This result is saved in your conversation.'}<button type='button' className='game-rematch' disabled={acting} onClick={rematch}>Request rematch</button></div>}</>}
   </section></div>;

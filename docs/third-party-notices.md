@@ -1,5 +1,37 @@
 # Third-party notices
 
+## Repository licence audit — November 2026
+
+The following repositories were checked before the game-platform expansion. MIT-licensed projects are eligible for carefully scoped reuse with their copyright and licence notice preserved; their dependencies and assets still require a separate review before import.
+
+| Repository | Licence status | Decision |
+| --- | --- | --- |
+| mashukui/web-games | MIT | Eligible for individual game modules after asset/dependency review. |
+| assishmoncs/battlebox | MIT | Eligible as an architectural reference; no code imported yet. |
+| aakashkcx/eight-ball | MIT | Eligible; archived, so only selected maintained code may be reviewed. |
+| henshmi/Classic-Pool-Game | MIT | Eligible as the pool physics reference. |
+| LCmaster/minigolf | MIT | Eligible; existing Mini Golf remains separately attributed below. |
+| raulr/darts | MIT | Eligible after removing/replacing Pixi-specific presentation. |
+| hassanhaseen/ArcheryGame | MIT | Eligible after GSAP/dependency review. |
+| caleb531/connect-four | MIT | Rules and interaction reference for the complete in-app Connect Four implementation. |
+| abhaypratapdev/Chess-JS | MIT | Eligible after chess.js dependency review. |
+| enricolucia/pong | MIT | Eligible after modernising its legacy Socket.IO stack. |
+| einaregilsson/cards.js | MIT | Eligible for card presentation, with notice retained if bundled. |
+| celaldrg/dots-and-boxes | Repository unavailable | Not reused. |
+| bryanygan/crazy8s | No licence found | Not reused. |
+| mchen1820/Knockout, Marlo-Ong/word-hunt-recreated, adrian-thumbtack/filler-game, snigdhasaha7/crazy8ball | No reusable licence found | The app owner reports direct permission to adapt mechanics; see the declaration below. |
+
+## Direct-permission declaration
+
+The app owner has stated that they have direct permission to adapt the mechanics
+from the four repositories listed above. That permission statement is recorded
+here for project governance; it is not an independent verification of authorship
+or a repository licence. Any adaptation remains server-authoritative and keeps
+the original project attribution below. Third-party artwork, GamePigeon marks,
+and external service credentials are not imported.
+
+Connect Four is a complete, server-validated implementation in this repository, not an embedded external application. It supports private-DM invitations, persisted turn state, rematches, and cross-device resume through the existing match backend.
+
 ## Game mechanic references
 
 The Knockout, Crazy 8 Ball, Word Hunt, and Filler repositories named in the

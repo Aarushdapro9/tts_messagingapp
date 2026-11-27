@@ -13,6 +13,16 @@ import {
   createTicTacToeState,
 } from '../games/ticTacToe.js';
 import {
+  CONNECT_FOUR_RULESET_VERSION,
+  applyConnectFourMove,
+  createConnectFourState,
+} from '../games/connectFour.js';
+import {
+  DOTS_AND_BOXES_RULESET_VERSION,
+  applyDotsAndBoxesMove,
+  createDotsAndBoxesState,
+} from '../games/dotsAndBoxes.js';
+import {
   MINI_GOLF_RULESET_VERSION,
   applyMiniGolfShot,
   createMiniGolfState,
@@ -45,6 +55,18 @@ function gameDefinition(gameType, mapId) {
     gameConfig: { boardSize: 3 },
     createState: createTicTacToeState,
     inviteText: 'Tic-Tac-Toe invitation',
+  };
+  if (gameType === 'connect-four') return {
+    rulesetVersion: CONNECT_FOUR_RULESET_VERSION,
+    gameConfig: { rows: 6, columns: 7 },
+    createState: createConnectFourState,
+    inviteText: 'Connect Four invitation',
+  };
+  if (gameType === 'dots-and-boxes') return {
+    rulesetVersion: DOTS_AND_BOXES_RULESET_VERSION,
+    gameConfig: { rows: 3, columns: 3 },
+    createState: createDotsAndBoxesState,
+    inviteText: 'Dots and Boxes invitation',
   };
   if (gameType === 'mini-golf') {
     const map = getMiniGolfMap(mapId);
@@ -354,6 +376,10 @@ export const submitAction = async (req, res) => {
     const mark = match.player1Id === req.rootUserId ? 1 : 2;
     const action = match.gameType === 'tic-tac-toe'
       ? actionType === 'MOVE' ? applyTicTacToeMove(match.authoritativeState, mark, actionPayload?.cell) : { error: 'INVALID_ACTION', message: 'Choose a valid Tic-Tac-Toe move.' }
+      : match.gameType === 'connect-four'
+        ? actionType === 'DROP' ? applyConnectFourMove(match.authoritativeState, mark, actionPayload?.column) : { error: 'INVALID_ACTION', message: 'Choose a Connect Four column.' }
+        : match.gameType === 'dots-and-boxes'
+          ? actionType === 'EDGE' ? applyDotsAndBoxesMove(match.authoritativeState, mark, actionPayload?.edge) : { error: 'INVALID_ACTION', message: 'Choose an available line.' }
       : match.gameType === 'mini-golf'
         ? actionType === 'SHOT' ? applyMiniGolfShot(match.authoritativeState, mark, actionPayload) : { error: 'INVALID_ACTION', message: 'Choose a valid Mini Golf shot.' }
         : match.gameType === 'filler'

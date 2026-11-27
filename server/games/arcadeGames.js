@@ -1,6 +1,6 @@
-// Native, server-authoritative implementations of the core rules used by the
-// chat arcade.  They intentionally share no source/assets with third-party
-// reference projects whose licences do not permit embedding.
+// Server-authoritative implementations of the core rules used by the chat
+// arcade. Presentation is rendered by the React client; all moves are
+// validated and resolved here before they are persisted.
 export const ARCADE_RULESET_VERSION = 2;
 
 const COLORS = ['coral', 'gold', 'mint', 'sky', 'violet', 'rose'];
@@ -80,12 +80,16 @@ const KNOCKOUT_PIECE_RADIUS = 18;
 const KNOCKOUT_ICE_DAMPING = 0.991;
 const KNOCKOUT_MIN_ISLAND_RADIUS = 112;
 const KNOCKOUT_SHRINK_PER_ROUND = 18;
+// A plan's power is normalised from 0–1 by the client.  It must be converted
+// into a small per-tick velocity here: using the raw UI-scale value made every
+// penguin cross the entire island (and usually fall off) in the first round.
+const KNOCKOUT_LAUNCH_SPEED = 2.25;
 
 function islandDistance(piece) { return Math.hypot(piece.x - KNOCKOUT_CENTER.x, piece.y - KNOCKOUT_CENTER.y); }
 
 function validKnockoutPlans(pieces, mark, plans) {
-  if (!Array.isArray(plans) || plans.length !== 3) return false;
   const ownIds = new Set(pieces.filter((piece) => piece.owner === mark).map((piece) => piece.id));
+  if (!ownIds.size || !Array.isArray(plans) || plans.length !== ownIds.size) return false;
   const used = new Set();
   return plans.every((plan) => Number.isFinite(plan?.angle) && Number.isFinite(plan?.power) && plan.power >= .08 && plan.power <= 1 && ownIds.has(plan.pieceId) && !used.has(plan.pieceId) && (used.add(plan.pieceId) || true));
 }
@@ -93,7 +97,10 @@ function validKnockoutPlans(pieces, mark, plans) {
 function simulateKnockoutRound(state) {
   const next = clone(state);
   const plans = [...(next.plans?.[1] || []), ...(next.plans?.[2] || [])];
-  const velocity = new Map(plans.map((plan) => [plan.pieceId, { x: Math.cos(plan.angle) * plan.power * 30, y: Math.sin(plan.angle) * plan.power * 30 }]));
+  const velocity = new Map(plans.map((plan) => [plan.pieceId, {
+    x: Math.cos(plan.angle) * plan.power * KNOCKOUT_LAUNCH_SPEED,
+    y: Math.sin(plan.angle) * plan.power * KNOCKOUT_LAUNCH_SPEED,
+  }]));
   next.pieces.forEach((piece) => { if (!velocity.has(piece.id)) velocity.set(piece.id, { x: 0, y: 0 }); });
 
   for (let step = 0; step < 300; step += 1) {
@@ -129,16 +136,18 @@ function simulateKnockoutRound(state) {
 
 export function createKnockoutState() {
   return {
-    pieces: [1, 2].flatMap((owner) => [0, 1, 2].map((index) => ({ id: `${owner}-${index}`, owner, x: owner === 1 ? 355 : 645, y: 210 + index * 90 }))),
+    // Four pieces per player matches the authorised reference rules.  Their
+    // symmetric starting lanes keep the first simultaneous round fair.
+    pieces: [1, 2].flatMap((owner) => [0, 1, 2, 3].map((index) => ({ id: `${owner}-${index}`, owner, x: owner === 1 ? 355 : 645, y: 165 + index * 90 }))),
     round: 0, turnCount: 0, islandRadius: 270, plans: { 1: null, 2: null },
   };
 }
 
 export function applyKnockoutPlan(state, mark, plans) {
-  if (!validMark(mark) || !Array.isArray(state?.pieces) || !validKnockoutPlans(state.pieces, mark, plans)) return { error: 'INVALID_ACTION', message: 'Pull back each of your three seals before submitting the round.' };
+  if (!validMark(mark) || !Array.isArray(state?.pieces) || !validKnockoutPlans(state.pieces, mark, plans)) return { error: 'INVALID_ACTION', message: 'Pull back every surviving seal before submitting the round.' };
   const next = clone(state);
   next.plans ||= { 1: null, 2: null };
-  if (next.plans[mark]) return { error: 'INVALID_ACTION', message: 'Your three moves are already locked in.' };
+  if (next.plans[mark]) return { error: 'INVALID_ACTION', message: 'Your moves are already locked in.' };
   next.plans[mark] = plans.map(({ pieceId, angle, power }) => ({ pieceId, angle, power }));
   if (!next.plans[other(mark)]) return { state: next, nextPlayerMark: other(mark) };
   const resolved = simulateKnockoutRound(next);
@@ -152,21 +161,110 @@ export function createEightBallState() {
   const balls = [{ id: 'cue', x: 180, y: 260, kind: 'cue' }, ...Array.from({ length: 7 }, (_, index) => ({ id: `ball-${index + 1}`, x: 690 + (index % 3) * 27, y: 230 + Math.floor(index / 3) * 29 + (index % 2) * 14, kind: index === 6 ? 'eight' : index % 2 ? 'stripe' : 'solid' }))];
   return { balls, pocketed: [[], []], assignments: [null, null], turnCount: 0 };
 }
+
+const POOL_BALL_RADIUS = 16;
+const POOL_TABLE = { left: 20, right: 980, top: 20, bottom: 560 };
+const POOL_POCKETS = [[20, 20], [500, 20], [980, 20], [20, 560], [500, 560], [980, 560]];
+const POOL_SHOT_SPEED = 22;
+const POOL_ROLL_DAMPING = 0.989;
+const POOL_CUSHION_RESTITUTION = 0.82;
+const POOL_BALL_RESTITUTION = 0.93;
+
+function insidePoolPocket(ball) {
+  return POOL_POCKETS.some(([x, y]) => Math.hypot(ball.x - x, ball.y - y) < 30);
+}
+
+function resolvePoolBallCollision(first, second, velocity) {
+  const dx = second.x - first.x;
+  const dy = second.y - first.y;
+  const gap = Math.hypot(dx, dy) || 0.001;
+  const minimumGap = POOL_BALL_RADIUS * 2;
+  if (gap >= minimumGap) return;
+
+  const nx = dx / gap;
+  const ny = dy / gap;
+  const overlap = (minimumGap - gap) / 2;
+  first.x -= nx * overlap;
+  first.y -= ny * overlap;
+  second.x += nx * overlap;
+  second.y += ny * overlap;
+
+  const firstVelocity = velocity.get(first.id);
+  const secondVelocity = velocity.get(second.id);
+  const speedTowardsEachOther = (secondVelocity.x - firstVelocity.x) * nx + (secondVelocity.y - firstVelocity.y) * ny;
+  if (speedTowardsEachOther >= 0) return;
+
+  // Equal-mass elastic collision with a small energy loss. Unlike the old
+  // one-off nudge, this transfers velocity so object balls continue rolling,
+  // collide with one another, and rebound from cushions.
+  const impulse = -((1 + POOL_BALL_RESTITUTION) * speedTowardsEachOther) / 2;
+  firstVelocity.x -= impulse * nx;
+  firstVelocity.y -= impulse * ny;
+  secondVelocity.x += impulse * nx;
+  secondVelocity.y += impulse * ny;
+}
+
+function resolvePoolCushion(ball, velocity) {
+  const speed = velocity.get(ball.id);
+  const left = POOL_TABLE.left + POOL_BALL_RADIUS;
+  const right = POOL_TABLE.right - POOL_BALL_RADIUS;
+  const top = POOL_TABLE.top + POOL_BALL_RADIUS;
+  const bottom = POOL_TABLE.bottom - POOL_BALL_RADIUS;
+  if (ball.x < left) { ball.x = left; speed.x = Math.abs(speed.x) * POOL_CUSHION_RESTITUTION; }
+  if (ball.x > right) { ball.x = right; speed.x = -Math.abs(speed.x) * POOL_CUSHION_RESTITUTION; }
+  if (ball.y < top) { ball.y = top; speed.y = Math.abs(speed.y) * POOL_CUSHION_RESTITUTION; }
+  if (ball.y > bottom) { ball.y = bottom; speed.y = -Math.abs(speed.y) * POOL_CUSHION_RESTITUTION; }
+}
+
 export function applyEightBallShot(state, mark, payload) {
   if (!validMark(mark) || !Number.isFinite(payload?.angle) || !Number.isFinite(payload?.power) || payload.power < .1 || payload.power > 1 || !Array.isArray(state?.balls)) return { error: 'INVALID_ACTION', message: 'Pull back from the cue ball and release.' };
-  const next = clone(state); const cue = next.balls.find((ball) => ball.id === 'cue'); let vx = Math.cos(payload.angle) * payload.power * 28; let vy = Math.sin(payload.angle) * payload.power * 28; const before = next.balls.length;
-  for (let step = 0; step < 240; step += 1) {
-    cue.x += vx; cue.y += vy;
-    if (cue.x < 20 || cue.x > 980) { cue.x = Math.max(20, Math.min(980, cue.x)); vx *= -.82; }
-    if (cue.y < 20 || cue.y > 560) { cue.y = Math.max(20, Math.min(560, cue.y)); vy *= -.82; }
-    for (const ball of next.balls) if (ball !== cue && distance(cue, ball) < 34) { ball.x += Math.cos(payload.angle) * 18; ball.y += Math.sin(payload.angle) * 18; vx *= .68; vy *= .68; }
-    vx *= .982; vy *= .982; if (Math.hypot(vx, vy) < .2) break;
+  const next = clone(state);
+  const cue = next.balls.find((ball) => ball.id === 'cue');
+  if (!cue) return { error: 'INVALID_ACTION', message: 'The cue ball is missing.' };
+  const velocity = new Map(next.balls.map((ball) => [ball.id, { x: 0, y: 0 }]));
+  velocity.set(cue.id, { x: Math.cos(payload.angle) * payload.power * POOL_SHOT_SPEED, y: Math.sin(payload.angle) * payload.power * POOL_SHOT_SPEED });
+  const pocketed = [];
+  let scratched = false;
+
+  for (let step = 0; step < 480 && next.balls.length > 1; step += 1) {
+    next.balls.forEach((ball) => {
+      const speed = velocity.get(ball.id);
+      ball.x += speed.x;
+      ball.y += speed.y;
+    });
+    for (let first = 0; first < next.balls.length; first += 1) for (let second = first + 1; second < next.balls.length; second += 1) resolvePoolBallCollision(next.balls[first], next.balls[second], velocity);
+
+    const remaining = [];
+    next.balls.forEach((ball) => {
+      if (!insidePoolPocket(ball)) {
+        resolvePoolCushion(ball, velocity);
+        remaining.push(ball);
+      } else if (ball.kind === 'cue') {
+        // A scratch ends the shot but keeps a legal cue ball on the table for
+        // the next turn rather than creating an invalid saved game state.
+        scratched = true;
+        ball.x = 180;
+        ball.y = 300;
+        velocity.set(ball.id, { x: 0, y: 0 });
+        remaining.push(ball);
+      } else {
+        pocketed.push(ball);
+        velocity.delete(ball.id);
+      }
+    });
+    next.balls = remaining;
+    let moving = false;
+    velocity.forEach((speed) => {
+      speed.x *= POOL_ROLL_DAMPING;
+      speed.y *= POOL_ROLL_DAMPING;
+      moving ||= Math.hypot(speed.x, speed.y) >= .08;
+    });
+    if (!moving) break;
   }
-  const pockets = [{ x: 20, y: 20 }, { x: 500, y: 20 }, { x: 980, y: 20 }, { x: 20, y: 560 }, { x: 500, y: 560 }, { x: 980, y: 560 }];
-  const pocketed = next.balls.filter((ball) => ball.kind !== 'cue' && pockets.some((pocket) => distance(ball, pocket) < 42));
+
   next.balls = next.balls.filter((ball) => !pocketed.includes(ball)); next.pocketed[mark - 1].push(...pocketed.map((ball) => ball.id)); next.turnCount += 1;
   if (!next.assignments[mark - 1]) { const first = pocketed.find((ball) => ball.kind !== 'eight'); if (first) { next.assignments[mark - 1] = first.kind; next.assignments[other(mark) - 1] = first.kind === 'solid' ? 'stripe' : 'solid'; } }
   const eight = pocketed.find((ball) => ball.kind === 'eight');
   if (eight) { const cleared = next.assignments[mark - 1] && !next.balls.some((ball) => ball.kind === next.assignments[mark - 1]); return { state: next, completed: true, winnerMark: cleared ? mark : other(mark) }; }
-  return { state: next, nextPlayerMark: pocketed.length ? mark : other(mark) };
+  return { state: next, nextPlayerMark: pocketed.length && !scratched ? mark : other(mark) };
 }

@@ -16,16 +16,33 @@ test('Word Hunt accepts a connected word only once', () => {
   assert.equal(applyWordHuntWord(result.state, 2, path).error, 'INVALID_ACTION');
 });
 
-test('Knockout resolves both three-seal plans on one icy shrinking island', () => {
-  const firstPlans = ['1-0', '1-1', '1-2'].map((pieceId) => ({ pieceId, angle: 0, power: .6 }));
-  const secondPlans = ['2-0', '2-1', '2-2'].map((pieceId) => ({ pieceId, angle: Math.PI, power: .6 }));
-  const waiting = applyKnockoutPlan(createKnockoutState(), 1, firstPlans);
+test('Knockout resolves both four-seal plans on one icy shrinking island', () => {
+  const opening = createKnockoutState();
+  const firstPlans = opening.pieces.filter((piece) => piece.owner === 1).map((piece) => ({ pieceId: piece.id, angle: 0, power: .6 }));
+  const secondPlans = opening.pieces.filter((piece) => piece.owner === 2).map((piece) => ({ pieceId: piece.id, angle: Math.PI, power: .6 }));
+  const waiting = applyKnockoutPlan(opening, 1, firstPlans);
   assert.equal(waiting.nextPlayerMark, 2);
   const resolved = applyKnockoutPlan(waiting.state, 2, secondPlans);
   assert.equal(resolved.state.round, 1);
   assert.ok(resolved.state.islandRadius < 270);
+  assert.equal(resolved.draw, undefined, 'a normal opening clash must not remove every penguin');
+  assert.equal(resolved.state.pieces.length, 8, 'all eight penguins remain on the opening island');
 });
 
-test('8 Ball accepts bounded server-side shots', () => {
-  assert.ok(applyEightBallShot(createEightBallState(), 1, { angle: 0, power: .6 }).state.balls.length >= 2);
+test('8 Ball transfers momentum through an object ball instead of applying a one-off nudge', () => {
+  const state = {
+    balls: [
+      { id: 'cue', x: 180, y: 300, kind: 'cue' },
+      { id: 'ball-1', x: 260, y: 300, kind: 'solid' },
+      { id: 'ball-2', x: 860, y: 440, kind: 'stripe' },
+    ],
+    pocketed: [[], []],
+    assignments: [null, null],
+    turnCount: 0,
+  };
+  const result = applyEightBallShot(state, 1, { angle: 0, power: .45 });
+  const struckBall = result.state.balls.find((ball) => ball.id === 'ball-1');
+  assert.ok(struckBall, 'the object ball remains in play for this straight shot');
+  assert.ok(struckBall.x > 500, 'the struck ball rolls well beyond the old fixed 18px nudge');
+  assert.equal(result.state.turnCount, 1);
 });
