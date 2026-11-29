@@ -10,6 +10,47 @@ export const singlePlayerGames = [
   { id: 'daily-target-practice', name: 'Target Practice', detail: 'Ten shots at the bullseye', source: 'daily-target-practice.html', icon: 'AIM', palette: 'rose' },
 ];
 
+// These are promising archived builds that have not passed device-by-device testing.
+// They remain opt-in so they cannot be confused with the self-contained games above.
+export const communityTestGames = [
+  { id: 'test-10-bullets', name: '10 Bullets', detail: 'Chain together every shot', source: '10-bullets.html', icon: '10X', palette: 'rose', testing: true },
+  { id: 'test-20-small-mazes', name: '20 Small Mazes', detail: 'Solve quick maze challenges', source: 'cl20smallmazes.html', icon: 'MAZE', palette: 'mint', testing: true },
+  { id: 'test-3-dash', name: '3 Dash', detail: 'A fast reflex platform challenge', source: 'cl3dash.html', icon: 'DASH', palette: 'violet', testing: true },
+  { id: 'test-asteroids', name: 'Asteroids', detail: 'Arcade space survival', source: 'clasteroidsALT.html', icon: 'AST', palette: 'sky', testing: true },
+  { id: 'test-ballz', name: 'Ballz', detail: 'Aim and clear the board', source: 'clballz.html', icon: 'BALL', palette: 'coral', testing: true },
+  { id: 'test-batter-up', name: 'Batter Up', detail: 'Hit the perfect swing', source: 'clbatterup.html', icon: 'BAT', palette: 'gold', testing: true },
+  { id: 'test-bit-planes', name: 'Bit Planes', detail: 'An aerial arcade challenge', source: 'clbitplanes.html', icon: 'JET', palette: 'sky', testing: true },
+  { id: 'test-block-blast', name: 'Block Blast Puzzle', detail: 'Place blocks and clear lines', source: 'clblockblast.html', icon: 'BLOCK', palette: 'violet', testing: true },
+  { id: 'test-geometry-vibes', name: 'Geometry Vibes', detail: 'Keep pace through neon obstacles', source: 'clgeometryvibes.html', icon: 'GEO', palette: 'sky', testing: true },
+  { id: 'test-leap-and-avoid', name: 'Leap and Avoid 2', detail: 'Time every jump perfectly', source: 'clleapandavoid2.html', icon: 'LEAP', palette: 'mint', testing: true },
+  { id: 'test-moto-x3m', name: 'Moto X3M 2', detail: 'Motorbike stunt challenges', source: 'clmotox3m2.html', icon: 'X3M', palette: 'rose', testing: true },
+  { id: 'test-mr-racer', name: 'MR Racer', detail: 'Drive through high-speed traffic', source: 'clmrracer.html', icon: 'RACE', palette: 'coral', testing: true },
+  { id: 'test-rooftop-run', name: 'Rooftop Run', detail: 'Parkour across city rooftops', source: 'clrooftoprun.html', icon: 'RUN', palette: 'sky', testing: true },
+  { id: 'test-snake-like', name: 'Snake Like', detail: 'A longer snake challenge', source: 'clsnakelike.html', icon: 'SNAKE', palette: 'lime', testing: true },
+  { id: 'test-wordle', name: 'Wordle', detail: 'Guess the hidden word', source: 'clwordle.html', icon: 'WORD', palette: 'lime', testing: true },
+  { id: 'test-vex-3', name: 'Vex 3', detail: 'Precision obstacle levels', source: 'clvex3.html', icon: 'V3', palette: 'mint', testing: true, mobile: false },
+  { id: 'test-vex-4', name: 'Vex 4', detail: 'More precision platform levels', source: 'clvex4.html', icon: 'V4', palette: 'gold', testing: true, mobile: false },
+  { id: 'test-vex-7', name: 'Vex 7', detail: 'Modern Vex challenge levels', source: 'clvex7.html', icon: 'V7', palette: 'violet', testing: true, mobile: false },
+  { id: 'test-super-onion-boy', name: 'Super Onion Boy 2', detail: 'Retro platform adventure', source: 'clsuperonionboy2.html', icon: 'ONION', palette: 'mint', testing: true, mobile: false },
+  { id: 'test-spelunky', name: 'Spelunky', detail: 'Explore dangerous caves', source: 'clspelunky.html', icon: 'CAVE', palette: 'gold', testing: true, mobile: false },
+  { id: 'test-townscaper', name: 'Townscaper', detail: 'Create a colourful town', source: 'cltownscraper.html', icon: 'TOWN', palette: 'sky', testing: true },
+  { id: 'test-sort-the-court', name: 'Sort the Court!', detail: 'Rule a growing kingdom', source: 'clsortthecourt.html', icon: 'CROWN', palette: 'gold', testing: true },
+];
+
+export const availableSinglePlayerGames = [...singlePlayerGames, ...communityTestGames];
+
+const UNSAFE_ARCHIVE_GAME = /casino|slot|poker|blackjack|roulette|gambl|betting|aviamasters|hentai|porn|nsfw|gore|crack|epstein/i;
+
+export function archiveCommunityCandidates(games) {
+  if (!Array.isArray(games)) return [];
+  const knownSources = new Set(availableSinglePlayerGames.map((game) => game.source));
+  return games
+    .filter((game) => game && typeof game.name === 'string' && typeof game.source === 'string')
+    .filter((game) => game.source.endsWith('.html') && !knownSources.has(game.source))
+    .filter((game) => !UNSAFE_ARCHIVE_GAME.test(`${game.name} ${game.source}`))
+    .map((game) => ({ ...game, detail: 'Community-test browser game', testing: true }));
+}
+
 export const singlePlayerGameUrl = (source) => `${process.env.PUBLIC_URL || ''}/single-player-games/${source}`;
 
 function isMobileDevice() {
