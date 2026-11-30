@@ -22,7 +22,7 @@ const defaultSettings = () => ({
 });
 const emptyDatabase = () => ({
   users: [], chats: [], messages: [], alerts: [], games: [], gameActions: [],
-  reports: [], moderationActions: [], auditLogs: [], sessions: [], loginAttempts: [], settings: defaultSettings(),
+  reports: [], moderationActions: [], auditLogs: [], sessions: [], loginAttempts: [], quest9: null, settings: defaultSettings(),
 });
 const maxStoreWriteAttempts = 3;
 const noWriteResult = Symbol('noWriteResult');
@@ -55,6 +55,7 @@ function normalizeDatabase(parsed) {
     auditLogs: Array.isArray(parsed?.auditLogs) ? parsed.auditLogs : [],
     sessions: Array.isArray(parsed?.sessions) ? parsed.sessions : [],
     loginAttempts: Array.isArray(parsed?.loginAttempts) ? parsed.loginAttempts : [],
+    quest9: parsed?.quest9 && typeof parsed.quest9 === 'object' ? parsed.quest9 : null,
     settings: { ...defaultSettings(), ...(parsed?.settings || {}), featureFlags: { ...defaultSettings().featureFlags, ...(parsed?.settings?.featureFlags || {}) } },
   };
 }

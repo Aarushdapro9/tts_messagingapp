@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { calculateQuest9Summary, completeQuest, generateQuestState, regenerateFutureQuestPlan, validateQuestState } from './quest9.js';
+
+test('Quest 9 generates concrete daily quests for the complete preparation window', () => {
+  const state = generateQuestState();
+  const dates = new Set(state.quests.map((quest) => quest.date));
+  assert.equal(dates.has('2026-11-30'), true);
+  assert.equal(dates.has('2027-02-04'), true);
+  assert.equal(state.subjects.length, 11);
+  assert.equal(state.exams.length, 18);
+  assert.ok(state.quests.every((quest) => quest.instructions.length && quest.subtasks.length && quest.xp > 0));
+  assert.doesNotThrow(() => validateQuestState(state));
+});
+
+test('Quest 9 keeps weekend academic tasks after 6pm and protects daily Anki', () => {
+  const state = generateQuestState();
+  const weekendTasks = state.quests.filter((quest) => ['2026-12-05', '2026-12-06'].includes(quest.date) && !quest.id.startsWith('anki-'));
+  assert.ok(weekendTasks.every((quest) => quest.start >= '18:00'));
+  assert.ok(state.quests.filter((quest) => quest.id.startsWith('anki-')).every((quest) => quest.start === '22:00' && quest.end === '22:15'));
+});
+
+test('Quest 9 awards XP exactly once and reverses it when a task is reopened', () => {
+  const state = generateQuestState();
+  const quest = state.quests.find((item) => !item.id.startsWith('anki-'));
+  completeQuest(state, quest.id, true);
+  const awarded = calculateQuest9Summary(state).xp;
+  completeQuest(state, quest.id, true);
+  assert.equal(calculateQuest9Summary(state).xp, awarded);
+  completeQuest(state, quest.id, false);
+  assert.equal(calculateQuest9Summary(state).xp, 0);
+});
+
+test('Quest 9 regenerates future work without discarding completed evidence', () => {
+  const state = generateQuestState();
+  const quest = state.quests.find((item) => item.date === '2026-12-15' && !item.fixed);
+  completeQuest(state, quest.id, true);
+  const regenerated = regenerateFutureQuestPlan(state, { holidayEnd: '2027-01-10' }, '2026-11-30');
+  assert.equal(regenerated.settings.holidayEnd, '2027-01-10');
+  assert.equal(regenerated.quests.find((item) => item.id === quest.id).completed, true);
+  assert.equal(calculateQuest9Summary(regenerated).xp, quest.xp);
+});

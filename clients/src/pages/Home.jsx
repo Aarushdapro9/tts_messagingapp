@@ -186,6 +186,7 @@ function Home() {
                   </div>
                   <div className='absolute top-4 right-5 flex items-center gap-x-3'>
                     {activeUser?.isAdmin ? <a href='/admin' className='text-[11px] font-bold text-[#166e48] border border-[#9dd8c0] rounded px-2 py-1'>{activeUser.isOwner ? 'Owner' : 'Admin'}</a> : null}
+                    {activeUser?.isOwner ? <a href='/quest-9' className='text-[11px] font-bold text-[#5b3f98] border border-[#cbb8ec] rounded px-2 py-1'>Quest 9</a> : null}
                     <button onClick={() => dispatch(setShowNotifications(!showNotifications))}>
                       <NotificationBadge
                         count={notifications.length}

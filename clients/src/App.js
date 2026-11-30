@@ -5,6 +5,7 @@ import Home from './pages/Home';
 import Start from './components/Start';
 import Admin from './pages/Admin';
 import PublicGames from './pages/PublicGames';
+import Quest9 from './pages/Quest9';
 
 function App() {
   return (
@@ -16,6 +17,7 @@ function App() {
           <Route exact path="/chats" element={<Home />} />
           <Route exact path="/admin" element={<Admin />} />
           <Route exact path="/games" element={<PublicGames />} />
+          <Route exact path="/quest-9" element={<Quest9 />} />
           <Route exact path="/" element={<Start />} />
         </Routes>
       </Router>

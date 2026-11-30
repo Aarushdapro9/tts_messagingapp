@@ -1,0 +1,8 @@
+import axios from 'axios';
+
+const api = () => axios.create({ baseURL: process.env.REACT_APP_SERVER_URL || '', headers: { Authorization: localStorage.getItem('userToken') || '' } });
+export const getQuest9 = async () => (await api().get('/api/quest9')).data;
+export const saveQuest9 = async (state) => (await api().put('/api/quest9', { state })).data;
+export const completeQuest9Quest = async (questId, completed) => (await api().patch(`/api/quest9/quests/${questId}`, { completed })).data;
+export const resetQuest9 = async () => (await api().post('/api/quest9/reset')).data;
+export const regenerateQuest9 = async (settings) => (await api().post('/api/quest9/regenerate', { settings })).data;
