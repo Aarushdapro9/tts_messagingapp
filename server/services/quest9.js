@@ -62,11 +62,16 @@ function blocksFor(date, isHoliday, ankiMinutes) {
   block('Dinner', day === 5 ? '20:00' : '20:30', day === 5 ? '20:30' : '21:00');
   const ankiEnd = timeAfterMinutes('22:00', ankiMinutes);
   block('Daily Anki', '22:00', ankiEnd, 'anki'); block('Wind-down', ankiEnd, '22:30'); block('Bedtime', '22:30', '23:59');
-  if (isHoliday && !weekend) { block('Morning break', '11:00', '11:15'); block('Lunch and personal time', '12:00', '14:00'); block('Personal time', '15:00', '19:00'); block('Free time', '19:45', '20:30'); }
+  if (isHoliday && !weekend) {
+    block('Morning break', '11:00', '11:15'); block('Lunch and personal time', '12:00', '14:00');
+    if (day === 2) { block('Personal time before class', '16:00', '16:45'); block('Personal time after class', '18:00', '19:00'); }
+    else block('Personal time', '16:00', '19:00');
+    block('Free time', '20:00', '20:30');
+  }
   if (!isHoliday && !weekend) {
     if (day === 1) { block('Homework', '17:00', '17:45'); block('Break', '18:45', '19:00'); block('Free time', '20:00', '20:30'); }
     if (day === 2) { block('Homework', '18:30', '19:00'); block('Break', '20:00', '20:30'); }
-    if (day === 3 || day === 4) { block('Homework', '19:00', '19:30'); block('Break', '20:15', '20:30'); block('Free time', '21:00', '22:00'); }
+    if (day === 3 || day === 4) { block('Homework', '19:00', '19:30'); block('Break', '20:15', '20:30'); }
     if (day === 5) { block('Homework', '17:00', '17:45'); block('Break', '18:45', '19:00'); block('Break', '19:45', '20:00'); }
   }
   if (weekend) { block('Break', '19:00', '19:10'); block('Break', '20:10', '20:30'); }
@@ -76,8 +81,11 @@ function blocksFor(date, isHoliday, ankiMinutes) {
 function availableSlots(date, isHoliday, intensity) {
   const day = dayOfWeek(date); const weekend = day === 0 || day === 6;
   if (weekend) return day === 6 ? [['18:00', '19:00'], ['19:10', '20:10'], ['21:00', '21:45']] : [['18:00', '19:00'], ['19:10', '20:10'], ['21:00', '21:40']];
-  if (isHoliday) { const slots = [['10:00', '11:00'], ['11:15', '12:00'], ['14:00', '15:00'], ['19:00', '19:45']]; return intensity === 'recovery' ? slots.slice(0, 2) : slots; }
-  return { 1: [['17:45','18:45'], ['19:00','20:00'], ['21:00','21:45']], 2: [['19:00','20:00'], ['21:00','21:45']], 3: [['19:30','20:15']], 4: [['19:30','20:15']], 5: [['17:45','18:45'], ['19:00','19:45']] }[day] || [];
+  if (isHoliday) {
+    const slots = [['10:00', '11:00'], ['11:15', '12:00'], ['14:00', '15:00'], ['15:00', '16:00'], ['19:00', '20:00']];
+    return intensity === 'recovery' ? slots.slice(0, 3) : intensity === 'intensive' ? [...slots, ['21:00', '22:00']] : slots;
+  }
+  return { 1: [['17:45','18:45'], ['19:00','20:00'], ['21:00','21:45']], 2: [['19:00','20:00'], ['21:00','21:45']], 3: [['19:30','20:15'], ['21:00','22:00']], 4: [['19:30','20:15'], ['21:00','22:00']], 5: [['17:45','18:45'], ['19:00','19:45']] }[day] || [];
 }
 
 function minutesBetween(start, end) { const [h1, m1] = start.split(':').map(Number); const [h2, m2] = end.split(':').map(Number); return h2 * 60 + m2 - h1 * 60 - m1; }
@@ -103,7 +111,7 @@ export function generateQuestState(customSettings = {}) {
     quests.push({ id: `anki-${date}`, date, start: '22:00', end: timeAfterMinutes('22:00', settings.ankiMinutes), duration: settings.ankiMinutes, subject: 'Daily system', topic: 'Biology, Chemistry, Physics and Economics Anki', title: 'Protected daily Anki', difficulty: 'Daily', priority: 5, instructions: ['Complete due cards in Biology, Chemistry, Physics and Economics.', 'Flag difficult cards for tomorrow’s review.'], subtasks: [{ id: `anki-${date}-1`, text: 'Complete due cards', completed: false }, { id: `anki-${date}-2`, text: 'Flag difficult cards', completed: false }], technique: 'Spaced repetition', xp: 40, resources: [], notes: '', completed: false, skipped: false, fixed: true });
     cursor += 3;
   }
-  return { version: 1, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), settings, subjects: QUEST_SUBJECTS.map(([name]) => ({ name, currentGrade: '', targetGrade: '9', color: '' })), topics, exams: QUEST_EXAMS, quests, schedule, sessions: [], xpTransactions: [], achievements: [], mistakes: [], resources: [], pastPapers: [], goals: [], weeklyReviews: [] };
+  return { version: 1, planVersion: 2, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), settings, subjects: QUEST_SUBJECTS.map(([name]) => ({ name, currentGrade: '', targetGrade: '9', color: '' })), topics, exams: QUEST_EXAMS, quests, schedule, sessions: [], xpTransactions: [], achievements: [], mistakes: [], resources: [], pastPapers: [], goals: [], weeklyReviews: [] };
 }
 
 export function calculateQuest9Summary(state, now = new Date()) {
@@ -156,6 +164,7 @@ export function regenerateFutureQuestPlan(state, settingsPatch = {}, today = iso
   }
   return {
     ...generated,
+    planVersion: 2,
     settings: { ...generated.settings, ...settingsPatch },
     subjects: state.subjects,
     topics: state.topics,

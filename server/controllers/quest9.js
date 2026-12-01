@@ -3,11 +3,17 @@ import { calculateQuest9Summary, completeQuest, generateQuestState, regenerateFu
 
 function ownerQuestState(database) {
   if (!database.quest9) database.quest9 = generateQuestState();
+  else if ((database.quest9.planVersion || 1) < 2) database.quest9 = regenerateFutureQuestPlan(database.quest9);
   return database.quest9;
 }
 
 export const getQuest9 = async (req, res) => {
-  try { const database = await getDatabase(); const state = ownerQuestState(database); return res.json({ state, summary: calculateQuest9Summary(state) }); }
+  try {
+    const database = await getDatabase();
+    const needsPlanMigration = !database.quest9 || (database.quest9.planVersion || 1) < 2;
+    const state = needsPlanMigration ? await updateDatabase((stored) => ownerQuestState(stored)) : database.quest9;
+    return res.json({ state, summary: calculateQuest9Summary(state) });
+  }
   catch (error) { return res.status(500).json({ message: 'Unable to load Quest 9.' }); }
 };
 

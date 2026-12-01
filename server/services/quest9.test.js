@@ -11,6 +11,8 @@ test('Quest 9 generates concrete daily quests for the complete preparation windo
   assert.equal(state.exams.length, 18);
   assert.ok(state.quests.every((quest) => quest.instructions.length && quest.subtasks.length && quest.xp > 0));
   assert.doesNotThrow(() => validateQuestState(state));
+  const holidayMinutes = state.quests.filter((quest) => quest.date === '2026-12-14' && !quest.fixed).reduce((total, quest) => total + quest.duration, 0);
+  assert.equal(holidayMinutes, 285);
 });
 
 test('Quest 9 keeps weekend academic tasks after 6pm and protects daily Anki', () => {
