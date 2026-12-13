@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { GlobalWorkerOptions, getDocument } from 'pdfjs-dist';
-import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs';
 
-GlobalWorkerOptions.workerSrc = pdfWorker;
+// Keep the worker as a separately emitted asset. A direct default import of the
+// .mjs worker is not supported by Create React App's production build.
+GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
 const DATABASE = 'quest9-local-papers'; const STORE = 'papers';
 const COLORS = { pen: '#202a44', highlighter: '#ffd54f' }; const WIDTHS = { pen: 3, highlighter: 18 };
 const clamp = (value) => Math.max(0, Math.min(1, value));
