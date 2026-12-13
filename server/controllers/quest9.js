@@ -3,14 +3,14 @@ import { calculateQuest9Summary, completeQuest, generateQuestState, regenerateFu
 
 function ownerQuestState(database) {
   if (!database.quest9) database.quest9 = generateQuestState();
-  else if ((database.quest9.planVersion || 1) < 4) database.quest9 = regenerateFutureQuestPlan(database.quest9, database.quest9.settings?.holidayStart === '2026-12-14' ? { holidayStart: '2026-12-13' } : {});
+  else if ((database.quest9.planVersion || 1) < 5) database.quest9 = regenerateFutureQuestPlan(database.quest9, { holidayStart: '2026-12-13', intensity: 'intensive' });
   return database.quest9;
 }
 
 export const getQuest9 = async (req, res) => {
   try {
     const database = await getDatabase();
-    const needsPlanMigration = !database.quest9 || (database.quest9.planVersion || 1) < 4;
+    const needsPlanMigration = !database.quest9 || (database.quest9.planVersion || 1) < 5;
     const state = needsPlanMigration ? await updateDatabase((stored) => ownerQuestState(stored)) : database.quest9;
     return res.json({ state, summary: calculateQuest9Summary(state) });
   }

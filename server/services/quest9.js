@@ -1,6 +1,10 @@
 const DAY = 86_400_000;
 const dateAt = (date, time) => new Date(`${date}T${time}:00+08:00`).toISOString();
-const isoDate = (date) => date.toISOString().slice(0, 10);
+const isoDate = (date) => {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Singapore', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
+  const part = (type) => parts.find((item) => item.type === type)?.value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
+};
 // Keep planning dates as calendar dates.  Noon UTC avoids an ISO date shifting
 // backwards when this process runs in a timezone west of Singapore.
 const parseDate = (value) => new Date(`${value}T12:00:00Z`);
@@ -52,7 +56,7 @@ function blocksFor(date, isHoliday, ankiMinutes) {
   const day = dayOfWeek(date); const weekend = day === 0 || day === 6;
   const blocks = [];
   const block = (title, start, end, kind = 'protected') => blocks.push({ id: `${date}-${title}`.replace(/\W+/g, '-').toLowerCase(), title, start, end, kind, locked: true });
-  if (weekend) block('Protected personal time', '00:00', '18:00');
+  if (weekend && !isHoliday) block('Protected personal time', '00:00', '18:00');
   if (!weekend && !isHoliday) {
     const arrival = ['16:30', '18:00', '18:30', '18:30', '16:30'][day - 1];
     block('School', '07:50', arrival); block('Rest', arrival, day === 1 || day === 5 ? '17:00' : day === 2 ? '18:30' : '19:00');
@@ -62,7 +66,7 @@ function blocksFor(date, isHoliday, ankiMinutes) {
   block('Dinner', day === 5 ? '20:00' : '20:30', day === 5 ? '20:30' : '21:00');
   const ankiEnd = timeAfterMinutes('22:00', ankiMinutes);
   block('Daily Anki', '22:00', ankiEnd, 'anki'); block('Wind-down', ankiEnd, '22:30'); block('Bedtime', '22:30', '23:59');
-  if (isHoliday && !weekend) {
+  if (isHoliday) {
     block('Morning break', '11:00', '11:15'); block('Lunch and personal time', '12:00', '14:00');
     if (day === 2) { block('Personal time before class', '16:00', '16:45'); block('Personal time after class', '18:00', '19:00'); }
     else block('Personal time', '16:00', '19:00');
@@ -74,24 +78,27 @@ function blocksFor(date, isHoliday, ankiMinutes) {
     if (day === 3 || day === 4) { block('Homework', '19:00', '19:30'); block('Break', '20:15', '20:30'); }
     if (day === 5) { block('Homework', '17:00', '17:45'); block('Break', '18:45', '19:00'); block('Break', '19:45', '20:00'); }
   }
-  if (weekend) { block('Break', '19:00', '19:10'); block('Break', '20:10', '20:30'); }
+  if (weekend && !isHoliday) { block('Break', '19:00', '19:10'); block('Break', '20:10', '20:30'); }
   return blocks;
 }
 
 function availableSlots(date, isHoliday, intensity) {
   const day = dayOfWeek(date); const weekend = day === 0 || day === 6;
-  if (weekend) return day === 6 ? [['18:00', '19:00'], ['19:10', '20:10'], ['21:00', '21:45']] : [['18:00', '19:00'], ['19:10', '20:10'], ['21:00', '21:40']];
   if (isHoliday) {
-    const slots = [['10:00', '11:00'], ['11:15', '12:00'], ['14:00', '15:00'], ['15:00', '16:00'], ['19:00', '20:00']];
-    return intensity === 'recovery' ? slots.slice(0, 3) : intensity === 'intensive' ? [...slots, ['21:00', '22:00']] : slots;
+    const slots = [['09:30', '10:30'], ['10:45', '11:00'], ['11:15', '12:00'], ['14:00', '15:00'], ['15:00', '16:00'], ['19:00', '20:00']];
+    // Friday already has an evening class. Keep the holiday plan ambitious without
+    // scheduling study over it; every other holiday day gets a 45-minute final block.
+    const intensiveTopUp = day === 5 ? [['20:30', '20:45'], ['21:45', '22:00']] : [['21:00', '21:45']];
+    return intensity === 'recovery' ? slots.slice(0, 3) : intensity === 'intensive' ? [...slots, ...intensiveTopUp] : slots;
   }
+  if (weekend) return day === 6 ? [['18:00', '19:00'], ['19:10', '20:10'], ['21:00', '21:45']] : [['18:00', '19:00'], ['19:10', '20:10'], ['21:00', '21:40']];
   return { 1: [['17:45','18:45'], ['19:00','20:00'], ['21:00','21:45']], 2: [['19:00','20:00'], ['21:00','21:45']], 3: [['19:30','20:15'], ['21:00','22:00']], 4: [['19:30','20:15'], ['21:00','22:00']], 5: [['17:45','18:45'], ['19:00','19:45']] }[day] || [];
 }
 
 function minutesBetween(start, end) { const [h1, m1] = start.split(':').map(Number); const [h2, m2] = end.split(':').map(Number); return h2 * 60 + m2 - h1 * 60 - m1; }
 
 export function generateQuestState(customSettings = {}) {
-  const settings = { holidayStart: '2026-12-13', holidayEnd: '2027-01-03', intensity: 'normal', ankiMinutes: 15, weekendStart: '18:00', sound: false, theme: 'dark', priorityWeights: { exam: 5, mastery: 4, recency: 3, mistakes: 3 }, ...customSettings };
+  const settings = { holidayStart: '2026-12-13', holidayEnd: '2027-01-03', intensity: 'intensive', ankiMinutes: 15, weekendStart: '18:00', sound: false, theme: 'dark', priorityWeights: { exam: 5, mastery: 4, recency: 3, mistakes: 3 }, ...customSettings };
   settings.ankiMinutes = Math.max(5, Math.min(30, Number(settings.ankiMinutes) || 15));
   settings.weekendStart = '18:00';
   const topics = QUEST_SUBJECTS.flatMap(([subject, items]) => items.map((name, index) => ({ id: `${subject}-${index}`.replace(/[^a-z0-9]+/gi, '-').toLowerCase(), subject, name, mastery: 'unexplored', lastReviewed: null, nextReview: null, practiceScores: [], weaknesses: [] })));
@@ -111,7 +118,7 @@ export function generateQuestState(customSettings = {}) {
     quests.push({ id: `anki-${date}`, date, start: '22:00', end: timeAfterMinutes('22:00', settings.ankiMinutes), duration: settings.ankiMinutes, subject: 'Daily system', topic: 'Biology, Chemistry, Physics and Economics Anki', title: 'Protected daily Anki', difficulty: 'Daily', priority: 5, instructions: ['Complete due cards in Biology, Chemistry, Physics and Economics.', 'Flag difficult cards for tomorrow’s review.'], subtasks: [{ id: `anki-${date}-1`, text: 'Complete due cards', completed: false }, { id: `anki-${date}-2`, text: 'Flag difficult cards', completed: false }], technique: 'Spaced repetition', xp: 40, resources: [], notes: '', completed: false, skipped: false, fixed: true });
     cursor += 3;
   }
-  return { version: 1, planVersion: 4, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), settings: { ...settings, notifications: false, dashboardAccent: 'violet' }, subjects: QUEST_SUBJECTS.map(([name]) => ({ name, currentGrade: '', targetGrade: '9', color: '' })), topics, exams: QUEST_EXAMS, quests, schedule, sessions: [], xpTransactions: [], achievements: [], mistakes: [], resources: [], pastPapers: [], goals: [], weeklyReviews: [], habits: {}, rewards: [] };
+  return { version: 1, planVersion: 5, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), settings: { ...settings, notifications: false, dashboardAccent: 'violet' }, subjects: QUEST_SUBJECTS.map(([name]) => ({ name, currentGrade: '', targetGrade: '9', color: '' })), topics, exams: QUEST_EXAMS, quests, schedule, sessions: [], xpTransactions: [], achievements: [], mistakes: [], resources: [], pastPapers: [], goals: [], weeklyReviews: [], habits: {}, rewards: [] };
 }
 
 export function calculateQuest9Summary(state, now = new Date()) {
@@ -138,7 +145,8 @@ export function validateQuestState(state) {
   const lockedBlocks = Array.isArray(state.schedule) ? state.schedule : [];
   for (const quest of state.quests) {
     if (!/^\d{2}:\d{2}$/.test(quest.start) || !/^\d{2}:\d{2}$/.test(quest.end) || quest.start >= quest.end) throw new Error(`Invalid times for ${quest.title}.`);
-    if ([0, 6].includes(dayOfWeek(quest.date)) && !quest.fixed && quest.start < '18:00') throw new Error('Weekend study cannot start before 6:00 PM.');
+    const holiday = quest.date >= state.settings?.holidayStart && quest.date <= state.settings?.holidayEnd;
+    if ([0, 6].includes(dayOfWeek(quest.date)) && !holiday && !quest.fixed && quest.start < '18:00') throw new Error('Weekend study cannot start before 6:00 PM outside holidays.');
     for (const block of lockedBlocks.filter((item) => item.id.startsWith(quest.date) && item.kind !== 'anki')) {
       if (quest.start < block.end && quest.end > block.start) throw new Error(`${quest.title} overlaps protected ${block.title}.`);
     }
@@ -164,7 +172,7 @@ export function regenerateFutureQuestPlan(state, settingsPatch = {}, today = iso
   }
   return {
     ...generated,
-    planVersion: 4,
+    planVersion: 5,
     settings: { ...generated.settings, ...state.settings, ...settingsPatch },
     subjects: state.subjects,
     topics: state.topics,

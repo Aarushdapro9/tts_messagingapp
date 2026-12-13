@@ -9,13 +9,13 @@ test('Quest 9 generates concrete daily quests for the complete preparation windo
   assert.equal(dates.has('2027-02-04'), true);
   assert.equal(state.subjects.length, 11);
   assert.equal(state.exams.length, 18);
-  assert.equal(state.planVersion, 4);
+  assert.equal(state.planVersion, 5);
   assert.deepEqual(state.habits, {});
   assert.deepEqual(state.rewards, []);
   assert.ok(state.quests.every((quest) => quest.instructions.length && quest.subtasks.length && quest.xp > 0));
   assert.doesNotThrow(() => validateQuestState(state));
   const holidayMinutes = state.quests.filter((quest) => quest.date === '2026-12-14' && !quest.fixed).reduce((total, quest) => total + quest.duration, 0);
-  assert.equal(holidayMinutes, 285);
+  assert.equal(holidayMinutes, 345);
 });
 
 test('Quest 9 keeps weekend academic tasks after 6pm and protects daily Anki', () => {
@@ -23,6 +23,13 @@ test('Quest 9 keeps weekend academic tasks after 6pm and protects daily Anki', (
   const weekendTasks = state.quests.filter((quest) => ['2026-12-05', '2026-12-06'].includes(quest.date) && !quest.id.startsWith('anki-'));
   assert.ok(weekendTasks.every((quest) => quest.start >= '18:00'));
   assert.ok(state.quests.filter((quest) => quest.id.startsWith('anki-')).every((quest) => quest.start === '22:00' && quest.end === '22:15'));
+});
+
+test('Quest 9 treats holiday weekends as holiday study days', () => {
+  const state = generateQuestState({ holidayStart: '2026-12-13', holidayEnd: '2027-01-03', intensity: 'intensive' });
+  const holidaySunday = state.quests.filter((quest) => quest.date === '2026-12-13' && !quest.fixed);
+  assert.ok(holidaySunday.some((quest) => quest.start === '09:30'));
+  assert.doesNotThrow(() => validateQuestState(state));
 });
 
 test('Quest 9 awards XP exactly once and reverses it when a task is reopened', () => {
