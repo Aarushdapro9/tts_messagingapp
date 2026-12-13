@@ -9,6 +9,9 @@ test('Quest 9 generates concrete daily quests for the complete preparation windo
   assert.equal(dates.has('2027-02-04'), true);
   assert.equal(state.subjects.length, 11);
   assert.equal(state.exams.length, 18);
+  assert.equal(state.planVersion, 4);
+  assert.deepEqual(state.habits, {});
+  assert.deepEqual(state.rewards, []);
   assert.ok(state.quests.every((quest) => quest.instructions.length && quest.subtasks.length && quest.xp > 0));
   assert.doesNotThrow(() => validateQuestState(state));
   const holidayMinutes = state.quests.filter((quest) => quest.date === '2026-12-14' && !quest.fixed).reduce((total, quest) => total + quest.duration, 0);
@@ -35,10 +38,14 @@ test('Quest 9 awards XP exactly once and reverses it when a task is reopened', (
 
 test('Quest 9 regenerates future work without discarding completed evidence', () => {
   const state = generateQuestState();
+  state.habits['2026-12-01'] = { Anki: true };
+  state.rewards.push('focus-badge');
   const quest = state.quests.find((item) => item.date === '2026-12-15' && !item.fixed);
   completeQuest(state, quest.id, true);
   const regenerated = regenerateFutureQuestPlan(state, { holidayEnd: '2027-01-10' }, '2026-11-30');
   assert.equal(regenerated.settings.holidayEnd, '2027-01-10');
   assert.equal(regenerated.quests.find((item) => item.id === quest.id).completed, true);
   assert.equal(calculateQuest9Summary(regenerated).xp, quest.xp);
+  assert.equal(regenerated.habits['2026-12-01'].Anki, true);
+  assert.deepEqual(regenerated.rewards, ['focus-badge']);
 });

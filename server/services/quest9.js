@@ -91,7 +91,7 @@ function availableSlots(date, isHoliday, intensity) {
 function minutesBetween(start, end) { const [h1, m1] = start.split(':').map(Number); const [h2, m2] = end.split(':').map(Number); return h2 * 60 + m2 - h1 * 60 - m1; }
 
 export function generateQuestState(customSettings = {}) {
-  const settings = { holidayStart: '2026-12-14', holidayEnd: '2027-01-03', intensity: 'normal', ankiMinutes: 15, weekendStart: '18:00', sound: false, theme: 'dark', priorityWeights: { exam: 5, mastery: 4, recency: 3, mistakes: 3 }, ...customSettings };
+  const settings = { holidayStart: '2026-12-13', holidayEnd: '2027-01-03', intensity: 'normal', ankiMinutes: 15, weekendStart: '18:00', sound: false, theme: 'dark', priorityWeights: { exam: 5, mastery: 4, recency: 3, mistakes: 3 }, ...customSettings };
   settings.ankiMinutes = Math.max(5, Math.min(30, Number(settings.ankiMinutes) || 15));
   settings.weekendStart = '18:00';
   const topics = QUEST_SUBJECTS.flatMap(([subject, items]) => items.map((name, index) => ({ id: `${subject}-${index}`.replace(/[^a-z0-9]+/gi, '-').toLowerCase(), subject, name, mastery: 'unexplored', lastReviewed: null, nextReview: null, practiceScores: [], weaknesses: [] })));
@@ -111,7 +111,7 @@ export function generateQuestState(customSettings = {}) {
     quests.push({ id: `anki-${date}`, date, start: '22:00', end: timeAfterMinutes('22:00', settings.ankiMinutes), duration: settings.ankiMinutes, subject: 'Daily system', topic: 'Biology, Chemistry, Physics and Economics Anki', title: 'Protected daily Anki', difficulty: 'Daily', priority: 5, instructions: ['Complete due cards in Biology, Chemistry, Physics and Economics.', 'Flag difficult cards for tomorrow’s review.'], subtasks: [{ id: `anki-${date}-1`, text: 'Complete due cards', completed: false }, { id: `anki-${date}-2`, text: 'Flag difficult cards', completed: false }], technique: 'Spaced repetition', xp: 40, resources: [], notes: '', completed: false, skipped: false, fixed: true });
     cursor += 3;
   }
-  return { version: 1, planVersion: 2, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), settings, subjects: QUEST_SUBJECTS.map(([name]) => ({ name, currentGrade: '', targetGrade: '9', color: '' })), topics, exams: QUEST_EXAMS, quests, schedule, sessions: [], xpTransactions: [], achievements: [], mistakes: [], resources: [], pastPapers: [], goals: [], weeklyReviews: [] };
+  return { version: 1, planVersion: 4, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), settings: { ...settings, notifications: false, dashboardAccent: 'violet' }, subjects: QUEST_SUBJECTS.map(([name]) => ({ name, currentGrade: '', targetGrade: '9', color: '' })), topics, exams: QUEST_EXAMS, quests, schedule, sessions: [], xpTransactions: [], achievements: [], mistakes: [], resources: [], pastPapers: [], goals: [], weeklyReviews: [], habits: {}, rewards: [] };
 }
 
 export function calculateQuest9Summary(state, now = new Date()) {
@@ -164,8 +164,8 @@ export function regenerateFutureQuestPlan(state, settingsPatch = {}, today = iso
   }
   return {
     ...generated,
-    planVersion: 2,
-    settings: { ...generated.settings, ...settingsPatch },
+    planVersion: 4,
+    settings: { ...generated.settings, ...state.settings, ...settingsPatch },
     subjects: state.subjects,
     topics: state.topics,
     exams: state.exams,
@@ -176,7 +176,9 @@ export function regenerateFutureQuestPlan(state, settingsPatch = {}, today = iso
     resources: state.resources,
     pastPapers: state.pastPapers,
     goals: state.goals,
-    weeklyReviews: state.weeklyReviews,
+    weeklyReviews: state.weeklyReviews || [],
+    habits: state.habits || {},
+    rewards: state.rewards || [],
     createdAt: state.createdAt,
     updatedAt: new Date().toISOString(),
   };
