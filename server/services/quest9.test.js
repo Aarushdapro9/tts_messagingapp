@@ -56,3 +56,15 @@ test('Quest 9 regenerates future work without discarding completed evidence', ()
   assert.equal(regenerated.habits['2026-12-01'].Anki, true);
   assert.deepEqual(regenerated.rewards, ['focus-badge']);
 });
+
+test('Quest 9 keeps Economics MCQ progress when a study plan is regenerated', () => {
+  const state = generateQuestState();
+  state.economicsPractice = {
+    attempts: [{ questionId: 'paper-11-q1', correct: true, topic: 'Economic development' }],
+    sessions: [{ id: 'economics-session-1', total: 1, correct: 1 }],
+    dailyChallenges: { '2026-12-16': 1 },
+  };
+  const regenerated = regenerateFutureQuestPlan(state, { intensity: 'recovery' }, '2026-12-16');
+  assert.deepEqual(regenerated.economicsPractice, state.economicsPractice);
+  assert.doesNotThrow(() => validateQuestState(regenerated));
+});

@@ -6,3 +6,4 @@ export const saveQuest9 = async (state) => (await api().put('/api/quest9', { sta
 export const completeQuest9Quest = async (questId, completed) => (await api().patch(`/api/quest9/quests/${questId}`, { completed })).data;
 export const resetQuest9 = async () => (await api().post('/api/quest9/reset')).data;
 export const regenerateQuest9 = async (settings) => (await api().post('/api/quest9/regenerate', { settings })).data;
+export const getEconomicsStarterPaper = async () => (await api().get('/api/quest9/economics/starter-paper')).data;

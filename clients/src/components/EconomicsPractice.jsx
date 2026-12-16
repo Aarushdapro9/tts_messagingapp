@@ -1,0 +1,251 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
+import { getEconomicsStarterPaper } from '../apis/quest9';
+
+GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.js', import.meta.url).toString();
+
+const DATABASE = 'quest9-economics-mcq-v1';
+const PAPER_STORE = 'papers';
+const QUESTION_STORE = 'questions';
+const DRAFT_KEY = 'quest9-economics-active-session-v1';
+const MODES = [
+  ['topic', 'Topic practice'], ['random', 'Random practice'], ['paper', 'Past paper'],
+  ['exam', 'Timed exam'], ['mistakes', 'Mistakes'], ['weakness', 'Weakness practice'], ['daily', 'Daily challenge'],
+];
+
+const createId = () => window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+const today = () => {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Singapore', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  const value = (type) => parts.find((part) => part.type === type)?.value;
+  return `${value('year')}-${value('month')}-${value('day')}`;
+};
+const textKey = (value) => value.toLowerCase().replace(/\s+/g, ' ').replace(/[^a-z0-9 ]/g, '').trim();
+const shuffle = (items) => [...items].sort(() => Math.random() - .5);
+
+function database() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DATABASE, 1);
+    request.onupgradeneeded = () => { const db = request.result; db.createObjectStore(PAPER_STORE, { keyPath: 'id' }); db.createObjectStore(QUESTION_STORE, { keyPath: 'id' }); };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function readAll(store) {
+  const db = await database();
+  return new Promise((resolve, reject) => { const request = db.transaction(store, 'readonly').objectStore(store).getAll(); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+}
+async function savePaperAndQuestions(paper, questions) {
+  const db = await database();
+  await new Promise((resolve, reject) => {
+    const transaction = db.transaction([PAPER_STORE, QUESTION_STORE], 'readwrite');
+    transaction.objectStore(PAPER_STORE).put(paper);
+    questions.forEach((question) => transaction.objectStore(QUESTION_STORE).put(question));
+    transaction.oncomplete = resolve; transaction.onerror = () => reject(transaction.error);
+  });
+}
+
+function pageLines(items) {
+  const rows = [];
+  items.filter((item) => item.str?.trim()).forEach((item) => {
+    const y = item.transform[5];
+    let row = rows.find((candidate) => Math.abs(candidate.y - y) < 2);
+    if (!row) { row = { y, items: [] }; rows.push(row); }
+    row.items.push({ text: item.str, x: item.transform[4] });
+  });
+  return rows.sort((a, b) => b.y - a.y).map((row) => ({
+    y: row.y,
+    items: row.items.sort((a, b) => a.x - b.x),
+    text: row.items.sort((a, b) => a.x - b.x).map((item) => item.text).join(' ').replace(/\s+/g, ' ').trim(),
+  }));
+}
+
+async function extractPdfPages(file) {
+  const data = new Uint8Array(await file.arrayBuffer());
+  const task = getDocument({ data });
+  const pdf = await task.promise;
+  const pages = [];
+  for (let page = 1; page <= pdf.numPages; page += 1) {
+    const content = await pdf.getPage(page).then((item) => item.getTextContent());
+    const lines = pageLines(content.items);
+    pages.push({ lines, text: lines.map((line) => line.text).join(' ') });
+  }
+  await pdf.destroy();
+  return pages;
+}
+
+function answersFromText(pages) {
+  const answers = new Map();
+  pages.flatMap((page) => page.lines).forEach((line) => {
+    const [number, answer, marks, ...extra] = line.text.split(/\s+/);
+    if (!extra.length && /^([1-9]|[12]\d|30)$/.test(number) && /^[A-D]$/.test(answer) && marks === '1') answers.set(Number(number), answer);
+  });
+  if (answers.size) return answers;
+  pages.map((page) => page.text).join('\n').replace(/(?:^|\n|\s)(\d{1,2})\s+([A-D])(?=\s|$)/g, (_, number, answer) => { answers.set(Number(number), answer); return _; });
+  return answers;
+}
+
+function questionsFromPages(pages, metadata, answers) {
+  const questions = [];
+  pages.forEach((page, pageIndex) => {
+    const starts = page.lines.map((line, lineIndex) => ({ line, lineIndex, number: Number(line.items.find((item) => item.x < 65 && /^([1-9]|[12]\d|30)$/.test(item.text))?.text) })).filter((item) => item.number && item.line.items.some((piece) => piece.x >= 68));
+    starts.forEach((start, startIndex) => {
+      const number = start.number;
+      const end = starts[startIndex + 1]?.lineIndex ?? page.lines.length;
+      const block = page.lines.slice(start.lineIndex, end);
+      const optionLetters = (line, maxX = 88) => line.items.filter((item) => item.x >= 65 && item.x <= maxX && /^[A-D]$/.test(item.text));
+      const inlineRow = block.map((line, lineIndex) => ({ line, lineIndex, letters: optionLetters(line, 450) })).find((item) => item.letters.length === 4);
+      const optionStarts = inlineRow
+        ? inlineRow.letters.map((item) => ({ line: inlineRow.line, lineIndex: inlineRow.lineIndex, label: item.text, item, inline: true }))
+        : block.map((line, lineIndex) => ({ line, lineIndex, label: optionLetters(line)[0]?.text })).filter((item) => item.label);
+      if (number < 1 || number > 30 || optionStarts.length !== 4 || !answers.has(number)) return;
+      const firstOptionLine = optionStarts[0].lineIndex;
+      const stripQuestionNumber = (line) => line.items.filter((item) => item.x >= 68).map((item) => item.text).join(' ').trim();
+      const questionText = block.slice(0, firstOptionLine).map(stripQuestionNumber).filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+      const options = {};
+      optionStarts.forEach((option, optionIndex) => {
+        const optionEnd = optionStarts[optionIndex + 1]?.lineIndex ?? block.length;
+        if (option.inline) {
+          const nextX = optionStarts[optionIndex + 1]?.item?.x ?? Infinity;
+          options[option.label] = option.line.items.filter((item) => item.x > option.item.x && item.x < nextX).map((item) => item.text).join(' ').replace(/\s+/g, ' ').trim();
+        } else {
+          options[option.label] = block.slice(option.lineIndex, optionEnd).map((line, index) => (index === 0 ? line.items.filter((item) => !(item.x >= 65 && item.x <= 450 && item.text === option.label)).map((item) => item.text).join(' ') : line.text)).join(' ').replace(/\s+/g, ' ').trim();
+        }
+      });
+      if (!questionText || ['A', 'B', 'C', 'D'].some((label) => !options[label])) return;
+      questions.push({ id: createId(), paperId: metadata.id, number, questionText, options, answer: answers.get(number), topic: metadata.topic || 'Uncategorised', year: metadata.year, session: metadata.session, variant: metadata.variant, sourcePage: pageIndex + 1, signature: textKey(`${questionText}-${options.A}-${options.B}-${options.C}-${options.D}`), importedAt: new Date().toISOString(), source: metadata.source || 'User-imported question paper and mark scheme', attribution: metadata.attribution || '' });
+    });
+  });
+  return questions;
+}
+
+function questionExplanation(question) {
+  return `Answer ${question.answer} is the imported answer-key selection. The app does not invent an official explanation; add your own note after checking the official mark scheme.`;
+}
+
+function base64PdfFile(base64, name) {
+  const binary = window.atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return new File([bytes], name, { type: 'application/pdf' });
+}
+
+function QuestionPagePreview({ file, pageNumber }) {
+  const canvas = useRef(null);
+  const [status, setStatus] = useState('Loading original page...');
+  useEffect(() => {
+    let cancelled = false;
+    let loadedPdf;
+    const draw = async () => {
+      try {
+        const data = new Uint8Array(await file.arrayBuffer());
+        loadedPdf = await getDocument({ data }).promise;
+        const page = await loadedPdf.getPage(pageNumber);
+        const viewport = page.getViewport({ scale: 1.5 });
+        const target = canvas.current;
+        if (cancelled || !target) return;
+        target.width = viewport.width;
+        target.height = viewport.height;
+        await page.render({ canvasContext: target.getContext('2d'), viewport }).promise;
+        if (!cancelled) setStatus('');
+      } catch {
+        if (!cancelled) setStatus('Unable to preview this page. Use Open original page to inspect the source PDF.');
+      }
+    };
+    draw();
+    return () => { cancelled = true; loadedPdf?.destroy(); };
+  }, [file, pageNumber]);
+  return <div className='mcq-source-page'><p>Original page {pageNumber} - diagrams, tables and graphs</p>{status && <span>{status}</span>}<canvas ref={canvas} className={status ? 'loading' : ''} /></div>;
+}
+
+export default function EconomicsPractice({ state, persist }) {
+  const [questions, setQuestions] = useState([]); const [papers, setPapers] = useState([]); const [loading, setLoading] = useState(true);
+  const [mode, setMode] = useState('random'); const [topic, setTopic] = useState('All topics'); const [paperId, setPaperId] = useState(''); const [count, setCount] = useState(10);
+  const [session, setSession] = useState(null); const [index, setIndex] = useState(0); const [answers, setAnswers] = useState({}); const [flags, setFlags] = useState({}); const [submitted, setSubmitted] = useState(false); const [startedAt, setStartedAt] = useState(0); const [now, setNow] = useState(Date.now());
+  const [importDraft, setImportDraft] = useState({ year: '', session: 'May/June', variant: '11', topic: 'Uncategorised' }); const [questionPdf, setQuestionPdf] = useState(null); const [markPdf, setMarkPdf] = useState(null); const [importing, setImporting] = useState(false); const [notice, setNotice] = useState('Click Import and validate without selecting files to add the authorised June 2024 Paper 1 starter set.'); const fileUrls = useRef([]);
+  const progress = state.economicsPractice || { attempts: [], sessions: [], dailyChallenges: {} };
+  const refresh = async () => { setLoading(true); try { const [storedQuestions, storedPapers] = await Promise.all([readAll(QUESTION_STORE), readAll(PAPER_STORE)]); setQuestions(storedQuestions.sort((a, b) => a.year.localeCompare(b.year) || a.number - b.number)); setPapers(storedPapers.sort((a, b) => b.importedAt.localeCompare(a.importedAt))); } catch { setNotice('Local question storage is unavailable in this browser.'); } finally { setLoading(false); } };
+  useEffect(() => {
+    refresh();
+    const urls = fileUrls.current;
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
+  }, []);
+  useEffect(() => { if (!session?.timed || submitted) return undefined; const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, [session, submitted]);
+  useEffect(() => { if (!session || submitted) return; const draft = { session, index, answers, flags, startedAt, savedAt: Date.now() }; localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); }, [session, index, answers, flags, startedAt, submitted]);
+  useEffect(() => { const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); if (draft?.session?.ids?.length) { setSession(draft.session); setIndex(draft.index || 0); setAnswers(draft.answers || {}); setFlags(draft.flags || {}); setStartedAt(draft.startedAt || Date.now()); setNotice('Resumed your saved Economics practice session.'); } }, []);
+  useEffect(() => { const onKey = (event) => { if (!session || submitted || event.target.matches('input,textarea,select')) return; const key = event.key.toUpperCase(); if (['A', 'B', 'C', 'D'].includes(key)) setAnswers((current) => ({ ...current, [session.ids[index]]: key })); if (event.key === 'ArrowRight') setIndex((current) => Math.min(session.ids.length - 1, current + 1)); if (event.key === 'ArrowLeft') setIndex((current) => Math.max(0, current - 1)); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [session, index, submitted]);
+
+  const topics = ['All topics', ...new Set(questions.map((question) => question.topic))];
+  const questionMap = useMemo(() => new Map(questions.map((question) => [question.id, question])), [questions]);
+  const activeQuestion = session ? questionMap.get(session.ids[index]) : null;
+  const sourcePaper = papers.find((paper) => paper.id === activeQuestion?.paperId);
+  const secondsLeft = session?.timed ? Math.max(0, session.endsAt - now) : null;
+  useEffect(() => { if (secondsLeft === 0 && session && !submitted) setSubmitted(true); }, [secondsLeft, session, submitted]);
+
+  const begin = () => {
+    let pool = topic === 'All topics' ? questions : questions.filter((question) => question.topic === topic);
+    if (mode === 'paper') pool = questions.filter((question) => question.paperId === paperId);
+    if (mode === 'mistakes') { const missed = new Set(progress.attempts.filter((attempt) => !attempt.correct).map((attempt) => attempt.questionId)); pool = questions.filter((question) => missed.has(question.id)); }
+    if (mode === 'weakness') { const totals = {}; progress.attempts.forEach((attempt) => { const question = questionMap.get(attempt.questionId); if (!question) return; const item = totals[question.topic] || { correct: 0, count: 0 }; item.count += 1; item.correct += attempt.correct ? 1 : 0; totals[question.topic] = item; }); const weakest = Object.entries(totals).sort(([, a], [, b]) => a.correct / a.count - b.correct / b.count)[0]?.[0]; if (weakest) pool = questions.filter((question) => question.topic === weakest); }
+    if (mode === 'random' || mode === 'topic' || mode === 'weakness') pool = shuffle(pool).slice(0, Math.max(1, Math.min(30, Number(count) || 10)));
+    if (mode === 'daily') pool = shuffle(pool).slice(0, 5);
+    if (mode === 'exam') pool = shuffle(pool).slice(0, 30);
+    if (!pool.length) { setNotice(mode === 'mistakes' ? 'No incorrect imported questions yet.' : 'Import a matching question paper and mark scheme first.'); return; }
+    const timed = mode === 'exam';
+    const started = Date.now();
+    setSession({
+      id: createId(), mode, ids: pool.map((question) => question.id), timed,
+      endsAt: timed ? started + 45 * 60 * 1000 : null,
+      title: timed ? 'Timed Paper 1 simulation' : MODES.find(([id]) => id === mode)?.[1] || 'Practice',
+    });
+    setIndex(0); setAnswers({}); setFlags({}); setSubmitted(false); setStartedAt(started); setNow(started);
+    setNotice(timed && pool.length < 30 ? `Only ${pool.length} validated questions are available; add more papers for a full 30-question exam.` : '');
+  };
+  const answer = (choice) => { if (!activeQuestion || submitted) return; setAnswers((current) => ({ ...current, [activeQuestion.id]: choice })); };
+  const finish = () => { if (!session) return; if (session.resultSaved) { setSession(null); setSubmitted(false); return; } const completedAt = Date.now(); const records = session.ids.map((id) => ({ questionId: id, selected: answers[id] || null, correct: answers[id] === questionMap.get(id)?.answer, skipped: !answers[id], topic: questionMap.get(id)?.topic, mode: session.mode, completedAt: new Date(completedAt).toISOString(), elapsedMs: Math.round((completedAt - startedAt) / Math.max(1, session.ids.length)) })); const correct = records.filter((record) => record.correct).length; const xp = correct * 5 + (session.mode === 'paper' || session.mode === 'exam' ? 25 : 0); const summary = { id: session.id, mode: session.mode, date: new Date(completedAt).toISOString(), total: records.length, correct, score: Math.round(correct / records.length * 100), durationMs: completedAt - startedAt };
+    const nextProgress = { attempts: [...progress.attempts, ...records].slice(-1500), sessions: [...progress.sessions, summary].slice(-100), dailyChallenges: { ...progress.dailyChallenges, [today()]: (progress.dailyChallenges?.[today()] || 0) + records.length } };
+    const transaction = { id: `economics:${session.id}`, amount: xp, createdAt: summary.date, note: `${summary.title || session.title}: ${correct}/${records.length}` };
+    persist({ ...state, economicsPractice: nextProgress, xpTransactions: [...state.xpTransactions.filter((item) => item.id !== transaction.id), transaction] }, `Economics session saved: ${correct}/${records.length}, +${xp} XP.`); setSession({ ...session, resultSaved: true }); setSubmitted(true); localStorage.removeItem(DRAFT_KEY);
+  };
+  const openSource = () => { const paper = papers.find((item) => item.id === activeQuestion?.paperId); if (!paper?.questionPdf) return; const url = URL.createObjectURL(paper.questionPdf); fileUrls.current.push(url); window.open(`${url}#page=${activeQuestion.sourcePage}`, '_blank', 'noopener,noreferrer'); };
+  const importPair = async (paperFile, schemeFile, metadata) => {
+    setImporting(true); setNotice('Reading PDFs and validating question/answer pairs...');
+    try {
+      const [questionPages, markPages] = await Promise.all([extractPdfPages(paperFile), extractPdfPages(schemeFile)]);
+      const paper = { id: createId(), ...metadata, questionPdf: paperFile, markPdf: schemeFile, importedAt: new Date().toISOString() };
+      const answersFromScheme = answersFromText(markPages);
+      const candidates = questionsFromPages(questionPages, paper, answersFromScheme);
+      const existing = new Set(questions.map((question) => question.signature));
+      const unique = candidates.filter((question) => !existing.has(question.signature));
+      if (answersFromScheme.size !== 30) throw new Error(`The mark scheme supplied ${answersFromScheme.size} answer keys; a Paper 1 import needs 30 validated keys.`);
+      if (unique.length !== 30) throw new Error(`Only ${unique.length} of 30 questions could be validated. Nothing was imported, so check the matching PDF pair.`);
+      await savePaperAndQuestions({ ...paper, count: unique.length }, unique);
+      await refresh(); setQuestionPdf(null); setMarkPdf(null);
+      setNotice(`Imported and validated all ${unique.length} questions. Original PDFs remain only on this device.`);
+    } catch (error) {
+      setNotice(error.message || 'Import failed. For scanned PDFs, use text-selectable copies or import a manually prepared question bank.');
+    } finally { setImporting(false); }
+  };
+  const importPapers = async () => {
+    if (!questionPdf && !markPdf) { await importStarterPaper(); return; }
+    if (!questionPdf || !markPdf) { setNotice('Select both a question paper and its matching mark scheme, or clear both fields to add the authorised starter paper.'); return; }
+    await importPair(questionPdf, markPdf, { ...importDraft, source: 'User-imported local PDFs' });
+  };
+  const importStarterPaper = async () => {
+    try {
+      setImporting(true); setNotice('Retrieving the authorised June 2024 Paper 1 starter set...');
+      const starter = await getEconomicsStarterPaper();
+      const questionFile = base64PdfFile(starter.questionPdf, '0455-11-june-2024-question-paper.pdf');
+      const schemeFile = base64PdfFile(starter.markSchemePdf, '0455-11-june-2024-mark-scheme.pdf');
+      setImporting(false);
+      await importPair(questionFile, schemeFile, { ...starter.metadata, source: 'Authorised PMT/Cambridge starter import' });
+    } catch (error) {
+      setImporting(false); setNotice(error.response?.data?.message || 'The authorised starter paper could not be retrieved.');
+    }
+  };
+  const totals = progress.attempts.reduce((result, attempt) => ({ correct: result.correct + (attempt.correct ? 1 : 0), count: result.count + 1, skipped: result.skipped + (attempt.skipped ? 1 : 0), ms: result.ms + (attempt.elapsedMs || 0) }), { correct: 0, count: 0, skipped: 0, ms: 0 });
+  const byTopic = topics.filter((item) => item !== 'All topics').map((item) => { const attempts = progress.attempts.filter((attempt) => attempt.topic === item); return { topic: item, count: attempts.length, accuracy: attempts.length ? Math.round(attempts.filter((attempt) => attempt.correct).length / attempts.length * 100) : 0 }; }).sort((a, b) => a.accuracy - b.accuracy);
+  if (loading) return <section className='quest9-card economics-practice'><h2>Economics practice is loading…</h2></section>;
+  if (session && activeQuestion) return <section className='economics-practice practice-session'><header className='economics-session-heading'><div><p>IGCSE ECONOMICS 0455 · PAPER 1</p><h2>{session.title}</h2><span>Question {index + 1} of {session.ids.length}{session.timed ? ` · ${String(Math.floor(secondsLeft / 60000)).padStart(2, '0')}:${String(Math.floor(secondsLeft / 1000) % 60).padStart(2, '0')} remaining` : ''}</span></div><button type='button' className='quiet-button' onClick={finish}>{session.resultSaved ? 'Back to dashboard' : submitted ? 'Save session' : 'Submit session'}</button></header><div className='mcq-progress'><i style={{ width: `${(Object.keys(answers).length / session.ids.length) * 100}%` }} /></div><div className='mcq-layout'><aside className='question-grid'>{session.ids.map((id, itemIndex) => <button key={id} type='button' className={`${itemIndex === index ? 'active' : ''} ${answers[id] ? 'answered' : ''} ${flags[id] ? 'flagged' : ''}`} onClick={() => setIndex(itemIndex)}>{itemIndex + 1}</button>)}</aside><article className='question-panel'><div className='question-meta'><span>{activeQuestion.topic} · {activeQuestion.year || 'Year unknown'} {activeQuestion.session} / {activeQuestion.variant}</span><button type='button' className='quiet-button' onClick={openSource}>Open original page</button></div><h3>{activeQuestion.number}. {activeQuestion.questionText}</h3>{sourcePaper?.questionPdf && <QuestionPagePreview file={sourcePaper.questionPdf} pageNumber={activeQuestion.sourcePage} />}<div className='answer-options'>{['A', 'B', 'C', 'D'].map((choice) => <button type='button' key={choice} className={`${answers[activeQuestion.id] === choice ? 'chosen' : ''} ${submitted || !session.timed ? (answers[activeQuestion.id] === choice && choice === activeQuestion.answer ? 'correct' : answers[activeQuestion.id] === choice ? 'incorrect' : '') : ''}`} onClick={() => answer(choice)}><b>{choice}</b><span>{activeQuestion.options[choice]}</span></button>)}</div>{(!session.timed || submitted) && answers[activeQuestion.id] && <aside className={`answer-feedback ${answers[activeQuestion.id] === activeQuestion.answer ? 'correct' : 'incorrect'}`}><b>{answers[activeQuestion.id] === activeQuestion.answer ? 'Correct' : `Correct answer: ${activeQuestion.answer}`}</b><p>{questionExplanation(activeQuestion)}</p><small>Answer key: imported from the paired mark-scheme PDF. Explanation: app guidance, not an official examiner explanation.</small></aside>}<div className='question-controls'><button type='button' className='quiet-button' disabled={!index} onClick={() => setIndex((value) => value - 1)}>Previous</button><button type='button' className={flags[activeQuestion.id] ? 'selected-tool' : 'quiet-button'} onClick={() => setFlags((current) => ({ ...current, [activeQuestion.id]: !current[activeQuestion.id] }))}>Flag for review</button><button type='button' className='quiet-button' onClick={() => setIndex((value) => Math.min(session.ids.length - 1, value + 1))}>Skip / next</button></div></article></div>{submitted && <section className='session-summary'><h3>Session marked</h3><p>{session.ids.filter((id) => answers[id] === questionMap.get(id)?.answer).length}/{session.ids.length} correct. Use the navigation grid to review every answer, then save.</p></section>}</section>;
+  return <section className='economics-practice'><header className='economics-session-heading'><div><p>IGCSE ECONOMICS 0455 · PAPER 1</p><h2>Multiple-choice practice</h2><span>Validated question-and-answer pairs only. Imported papers stay on this device.</span></div></header><div className='economics-dashboard'><article><span>Overall accuracy</span><strong>{totals.count ? `${Math.round(totals.correct / totals.count * 100)}%` : '—'}</strong><small>{totals.correct}/{totals.count} answered</small></article><article><span>Average speed</span><strong>{totals.count ? `${Math.round(totals.ms / totals.count / 1000)}s` : '—'}</strong><small>per answered question</small></article><article><span>Mistakes to revisit</span><strong>{totals.skipped + progress.attempts.filter((attempt) => !attempt.correct && !attempt.skipped).length}</strong><small>incorrect or skipped</small></article><article><span>A* readiness</span><strong>{totals.count >= 30 && totals.correct / totals.count >= .8 ? 'On track' : 'Build evidence'}</strong><small>based on your imported practice</small></article></div><div className='economics-grid'><section className='quest9-card mcq-setup'><h2>Start practice</h2><label>Mode<select value={mode} onChange={(event) => setMode(event.target.value)}>{MODES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>{mode !== 'paper' && <label>Topic<select value={topic} onChange={(event) => setTopic(event.target.value)}>{topics.map((item) => <option key={item}>{item}</option>)}</select></label>}{mode === 'paper' && <label>Past paper<select value={paperId} onChange={(event) => setPaperId(event.target.value)}><option value=''>Choose a locally imported paper</option>{papers.map((paper) => <option value={paper.id} key={paper.id}>{paper.year || 'Unknown year'} {paper.session} {paper.variant} · {paper.count} validated questions</option>)}</select></label>}{!['paper', 'exam', 'mistakes'].includes(mode) && <label>Questions<input type='number' min='1' max='30' value={count} onChange={(event) => setCount(event.target.value)} /></label>}<button type='button' onClick={begin}>Start {MODES.find(([id]) => id === mode)?.[1]}</button><small>Timed exam mode follows 30 questions in 45 minutes when at least 30 validated questions are available.</small></section><section className='quest9-card mcq-import'><h2>Import authorised PDFs</h2><p>Upload one text-selectable Paper 1 PDF and its matching official mark scheme. The importer accepts a question only when it finds four options and one paired A–D key.</p><div className='two-inputs'><label>Year<input value={importDraft.year} inputMode='numeric' placeholder='e.g. 2024' onChange={(event) => setImportDraft({ ...importDraft, year: event.target.value })} /></label><label>Session<select value={importDraft.session} onChange={(event) => setImportDraft({ ...importDraft, session: event.target.value })}><option>May/June</option><option>Oct/Nov</option><option>Feb/March</option></select></label><label>Variant<input value={importDraft.variant} placeholder='e.g. 11' onChange={(event) => setImportDraft({ ...importDraft, variant: event.target.value })} /></label><label>Topic<select value={importDraft.topic} onChange={(event) => setImportDraft({ ...importDraft, topic: event.target.value })}>{['Uncategorised', 'The basic economic problem', 'The allocation of resources', 'Microeconomic decision makers', 'Government and the macroeconomy', 'Economic development'].map((item) => <option key={item}>{item}</option>)}</select></label></div><label className='file-input'>Question paper PDF<input type='file' accept='application/pdf,.pdf' onChange={(event) => setQuestionPdf(event.target.files?.[0] || null)} /></label><label className='file-input'>Matching mark-scheme PDF<input type='file' accept='application/pdf,.pdf' onChange={(event) => setMarkPdf(event.target.files?.[0] || null)} /></label><button type='button' disabled={importing} onClick={importPapers}>{importing ? 'Validating import…' : 'Import and validate'}</button><small>PMT and Cambridge material is not downloaded or cached by this app. Only upload material you are permitted to use. Scanned PDFs require text recognition before import.</small>{notice && <p className='mcq-notice'>{notice}</p>}</section></div><section className='quest9-card topic-performance'><h2>Topic mastery and revision recommendations</h2>{byTopic.length ? byTopic.map((item) => <div key={item.topic}><span>{item.topic}</span><i><b style={{ width: `${item.accuracy}%` }} /></i><em>{item.count ? `${item.accuracy}% · ${item.count} attempts` : 'No evidence yet'}</em></div>) : <p>Import a paper, then complete questions to reveal topic-specific strengths and weaknesses.</p>}{byTopic.length > 0 && <small>Prioritise {byTopic[0].topic} next; it currently has the lowest recorded accuracy.</small>}</section></section>;
+}

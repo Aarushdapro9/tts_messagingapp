@@ -118,7 +118,7 @@ export function generateQuestState(customSettings = {}) {
     quests.push({ id: `anki-${date}`, date, start: '22:00', end: timeAfterMinutes('22:00', settings.ankiMinutes), duration: settings.ankiMinutes, subject: 'Daily system', topic: 'Biology, Chemistry, Physics and Economics Anki', title: 'Protected daily Anki', difficulty: 'Daily', priority: 5, instructions: ['Complete due cards in Biology, Chemistry, Physics and Economics.', 'Flag difficult cards for tomorrow’s review.'], subtasks: [{ id: `anki-${date}-1`, text: 'Complete due cards', completed: false }, { id: `anki-${date}-2`, text: 'Flag difficult cards', completed: false }], technique: 'Spaced repetition', xp: 40, resources: [], notes: '', completed: false, skipped: false, fixed: true });
     cursor += 3;
   }
-  return { version: 1, planVersion: 5, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), settings: { ...settings, notifications: false, dashboardAccent: 'violet' }, subjects: QUEST_SUBJECTS.map(([name]) => ({ name, currentGrade: '', targetGrade: '9', color: '' })), topics, exams: QUEST_EXAMS, quests, schedule, sessions: [], xpTransactions: [], achievements: [], mistakes: [], resources: [], pastPapers: [], goals: [], weeklyReviews: [], habits: {}, rewards: [] };
+  return { version: 1, planVersion: 5, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), settings: { ...settings, notifications: false, dashboardAccent: 'violet' }, subjects: QUEST_SUBJECTS.map(([name]) => ({ name, currentGrade: '', targetGrade: '9', color: '' })), topics, exams: QUEST_EXAMS, quests, schedule, sessions: [], xpTransactions: [], achievements: [], mistakes: [], resources: [], pastPapers: [], goals: [], weeklyReviews: [], habits: {}, rewards: [], economicsPractice: { attempts: [], sessions: [], dailyChallenges: {} } };
 }
 
 export function calculateQuest9Summary(state, now = new Date()) {
@@ -142,6 +142,7 @@ export function completeQuest(state, questId, completed) {
 
 export function validateQuestState(state) {
   if (!state || !Array.isArray(state.quests) || !Array.isArray(state.topics)) throw new Error('Quest data is invalid.');
+  if (state.economicsPractice && (!Array.isArray(state.economicsPractice.attempts) || !Array.isArray(state.economicsPractice.sessions))) throw new Error('Economics practice data is invalid.');
   const lockedBlocks = Array.isArray(state.schedule) ? state.schedule : [];
   for (const quest of state.quests) {
     if (!/^\d{2}:\d{2}$/.test(quest.start) || !/^\d{2}:\d{2}$/.test(quest.end) || quest.start >= quest.end) throw new Error(`Invalid times for ${quest.title}.`);
@@ -187,6 +188,7 @@ export function regenerateFutureQuestPlan(state, settingsPatch = {}, today = iso
     weeklyReviews: state.weeklyReviews || [],
     habits: state.habits || {},
     rewards: state.rewards || [],
+    economicsPractice: state.economicsPractice || { attempts: [], sessions: [], dailyChallenges: {} },
     createdAt: state.createdAt,
     updatedAt: new Date().toISOString(),
   };
