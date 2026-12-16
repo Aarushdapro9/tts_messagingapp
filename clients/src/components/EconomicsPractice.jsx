@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
+import JSZip from 'jszip';
 import { getEconomicsStarterPaper } from '../apis/quest9';
 
 GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.js', import.meta.url).toString();
@@ -130,6 +131,18 @@ function base64PdfFile(base64, name) {
   return new File([bytes], name, { type: 'application/pdf' });
 }
 
+function archivePairKey(name) {
+  const match = name.replace(/ \(\d+\)(?=\.pdf$)/i, '').match(/^(.*)\s+(QP|MS)\.pdf$/i);
+  return match ? { key: match[1], kind: match[2].toUpperCase() } : null;
+}
+
+function archiveMetadata(key) {
+  const year = key.match(/20\d{2}/)?.[0] || '';
+  const session = key.startsWith('June') ? 'May/June' : key.startsWith('November') ? 'Oct/Nov' : key.startsWith('March') ? 'Feb/March' : 'Specimen';
+  const variant = key.match(/\(v(\d+)\)/i)?.[1] || '';
+  return { year, session, variant, topic: 'Uncategorised', title: `Cambridge IGCSE Economics 0455 ${key}`, source: 'Authorised local Economics ZIP', attribution: '© Cambridge University Press & Assessment. Imported for private, non-commercial educational use.' };
+}
+
 function QuestionPagePreview({ file, pageNumber }) {
   const canvas = useRef(null);
   const [status, setStatus] = useState('Loading original page...');
@@ -162,13 +175,23 @@ export default function EconomicsPractice({ state, persist }) {
   const [questions, setQuestions] = useState([]); const [papers, setPapers] = useState([]); const [loading, setLoading] = useState(true);
   const [mode, setMode] = useState('random'); const [topic, setTopic] = useState('All topics'); const [paperId, setPaperId] = useState(''); const [count, setCount] = useState(10);
   const [session, setSession] = useState(null); const [index, setIndex] = useState(0); const [answers, setAnswers] = useState({}); const [flags, setFlags] = useState({}); const [submitted, setSubmitted] = useState(false); const [startedAt, setStartedAt] = useState(0); const [now, setNow] = useState(Date.now());
-  const [importDraft, setImportDraft] = useState({ year: '', session: 'May/June', variant: '11', topic: 'Uncategorised' }); const [questionPdf, setQuestionPdf] = useState(null); const [markPdf, setMarkPdf] = useState(null); const [importing, setImporting] = useState(false); const [notice, setNotice] = useState('Click Import and validate without selecting files to add the authorised June 2024 Paper 1 starter set.'); const fileUrls = useRef([]);
+  const [importDraft, setImportDraft] = useState({ year: '', session: 'May/June', variant: '11', topic: 'Uncategorised' }); const [questionPdf, setQuestionPdf] = useState(null); const [markPdf, setMarkPdf] = useState(null); const [importing, setImporting] = useState(false); const [notice, setNotice] = useState('Preparing the authorised June 2024 Paper 1 starter set for this device…'); const fileUrls = useRef([]); const starterRequested = useRef(false);
   const progress = state.economicsPractice || { attempts: [], sessions: [], dailyChallenges: {} };
-  const refresh = async () => { setLoading(true); try { const [storedQuestions, storedPapers] = await Promise.all([readAll(QUESTION_STORE), readAll(PAPER_STORE)]); setQuestions(storedQuestions.sort((a, b) => a.year.localeCompare(b.year) || a.number - b.number)); setPapers(storedPapers.sort((a, b) => b.importedAt.localeCompare(a.importedAt))); } catch { setNotice('Local question storage is unavailable in this browser.'); } finally { setLoading(false); } };
+  const refresh = async () => { setLoading(true); try { const [storedQuestions, storedPapers] = await Promise.all([readAll(QUESTION_STORE), readAll(PAPER_STORE)]); setQuestions(storedQuestions.sort((a, b) => a.year.localeCompare(b.year) || a.number - b.number)); setPapers(storedPapers.sort((a, b) => b.importedAt.localeCompare(a.importedAt))); return storedQuestions; } catch { setNotice('Local question storage is unavailable in this browser.'); return []; } finally { setLoading(false); } };
   useEffect(() => {
-    refresh();
+    let cancelled = false;
+    document.querySelector('.mcq-import input[type="file"]')?.setAttribute('accept', 'application/pdf,.pdf,application/zip,.zip');
+    const initialise = async () => {
+      const storedQuestions = await refresh();
+      if (cancelled || storedQuestions.length || starterRequested.current) return;
+      starterRequested.current = true;
+      await importStarterPaper();
+    };
+    initialise();
     const urls = fileUrls.current;
-    return () => urls.forEach((url) => URL.revokeObjectURL(url));
+    return () => { cancelled = true; urls.forEach((url) => URL.revokeObjectURL(url)); };
+    // The starter import is intentionally a one-time, per-device bootstrap.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => { if (!session?.timed || submitted) return undefined; const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, [session, submitted]);
   useEffect(() => { if (!session || submitted) return; const draft = { session, index, answers, flags, startedAt, savedAt: Date.now() }; localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); }, [session, index, answers, flags, startedAt, submitted]);
@@ -227,9 +250,39 @@ export default function EconomicsPractice({ state, persist }) {
     } finally { setImporting(false); }
   };
   const importPapers = async () => {
+    if (questionPdf?.name?.toLowerCase().endsWith('.zip')) { await importArchive(questionPdf); return; }
     if (!questionPdf && !markPdf) { await importStarterPaper(); return; }
     if (!questionPdf || !markPdf) { setNotice('Select both a question paper and its matching mark scheme, or clear both fields to add the authorised starter paper.'); return; }
     await importPair(questionPdf, markPdf, { ...importDraft, source: 'User-imported local PDFs' });
+  };
+  const importArchive = async (archive) => {
+    setImporting(true); setNotice('Reading authorised Economics archive and matching question papers to mark schemes...');
+    try {
+      const zip = await JSZip.loadAsync(archive);
+      const pairs = new Map();
+      Object.values(zip.files).filter((entry) => !entry.dir && /\.pdf$/i.test(entry.name)).forEach((entry) => {
+        const name = entry.name.split('/').pop(); const parsed = archivePairKey(name);
+        if (!parsed) return;
+        pairs.set(parsed.key, { ...(pairs.get(parsed.key) || {}), [parsed.kind]: { entry, name } });
+      });
+      const existing = new Set(questions.map((question) => question.signature)); let imported = 0; let skipped = 0;
+      for (const [key, pair] of pairs) {
+        if (!pair.QP || !pair.MS) { skipped += 1; continue; }
+        setNotice(`Validating ${key} (${imported + skipped + 1} of ${pairs.size})...`);
+        try {
+          const [questionFile, schemeFile] = await Promise.all([
+            pair.QP.entry.async('blob').then((blob) => new File([blob], pair.QP.name, { type: 'application/pdf' })),
+            pair.MS.entry.async('blob').then((blob) => new File([blob], pair.MS.name, { type: 'application/pdf' })),
+          ]);
+          const [questionPages, markPages] = await Promise.all([extractPdfPages(questionFile), extractPdfPages(schemeFile)]);
+          const paper = { id: createId(), ...archiveMetadata(key), questionPdf: questionFile, markPdf: schemeFile, importedAt: new Date().toISOString() };
+          const answers = answersFromText(markPages); const candidates = questionsFromPages(questionPages, paper, answers); const unique = candidates.filter((question) => !existing.has(question.signature));
+          if (answers.size !== 30 || unique.length !== 30) { skipped += 1; continue; }
+          unique.forEach((question) => existing.add(question.signature)); await savePaperAndQuestions({ ...paper, count: unique.length }, unique); imported += 1;
+        } catch { skipped += 1; }
+      }
+      await refresh(); setQuestionPdf(null); setMarkPdf(null); setNotice(`Imported ${imported} complete papers locally. ${skipped} incomplete or non-standard pairs were skipped safely.`);
+    } catch (error) { setNotice(error.message || 'Unable to read this ZIP archive.'); } finally { setImporting(false); }
   };
   const importStarterPaper = async () => {
     try {
