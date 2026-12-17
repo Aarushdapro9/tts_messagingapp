@@ -4,7 +4,9 @@ import JSZip from 'jszip';
 import { getEconomicsStarterPaper } from '../apis/quest9';
 import './economicsArcade.css';
 
-GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.js', import.meta.url).toString();
+// The worker is copied to public/ at build time so Vercel can serve a stable,
+// standalone script instead of PDF.js attempting its broken fake-worker path.
+GlobalWorkerOptions.workerSrc = `${process.env.PUBLIC_URL || ''}/pdf.worker.min.js`;
 
 const DATABASE = 'quest9-economics-mcq-v1';
 const PAPER_STORE = 'papers';

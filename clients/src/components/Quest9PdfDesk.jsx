@@ -1,8 +1,8 @@
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { GlobalWorkerOptions, getDocument } from 'pdfjs-dist';
 
-// Use PDF.js 3's classic worker for broad Safari and iPadOS compatibility.
-GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.js', import.meta.url).toString();
+// Served as a standalone asset for reliable production, Safari and iPadOS use.
+GlobalWorkerOptions.workerSrc = `${process.env.PUBLIC_URL || ''}/pdf.worker.min.js`;
 
 const DATABASE = 'quest9-local-papers';
 const STORE = 'papers';
