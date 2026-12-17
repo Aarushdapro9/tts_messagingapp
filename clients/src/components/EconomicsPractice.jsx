@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import JSZip from 'jszip';
 import { getEconomicsStarterPaper } from '../apis/quest9';
+import './economicsArcade.css';
 
 GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.js', import.meta.url).toString();
 
@@ -12,7 +13,7 @@ const DRAFT_KEY = 'quest9-economics-active-session-v1';
 const PUBLIC_ARCHIVE_URL = `${process.env.PUBLIC_URL || ''}/economics/cambridge-igcse-economics-0455-papers.zip`;
 const MODES = [
   ['topic', 'Topic practice'], ['random', 'Random practice'], ['paper', 'Past paper'],
-  ['exam', 'Timed exam'], ['mistakes', 'Mistakes'], ['weakness', 'Weakness practice'], ['daily', 'Daily challenge'],
+  ['exam', 'Timed exam'], ['mistakes', 'Mistakes'], ['weakness', 'Weakness practice'], ['daily', 'Daily challenge'], ['arcade', 'Classroom quiz'],
 ];
 
 const createId = () => window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -23,6 +24,14 @@ const today = () => {
 };
 const textKey = (value) => value.toLowerCase().replace(/\s+/g, ' ').replace(/[^a-z0-9 ]/g, '').trim();
 const shuffle = (items) => [...items].sort(() => Math.random() - .5);
+const classifyTopic = (questionText = '') => {
+  const text = questionText.toLowerCase();
+  if (/poverty|hdi|human development|developing countr|population|aid\b|living standard|inequality/.test(text)) return 'Economic development';
+  if (/inflation|unemploy|gross domestic|gdp\b|exchange rate|balance of payment|trade deficit|economic growth|fiscal|monetary/.test(text)) return 'Government and the macroeconomy';
+  if (/demand|supply|elasticity|market price|equilibrium|consumer|producer surplus|allocation of resource/.test(text)) return 'The allocation of resources';
+  if (/firm|business|revenue|cost|production|labour|wage|profit|maximis|enterprise/.test(text)) return 'Microeconomic decision makers';
+  return 'The basic economic problem';
+};
 
 function database() {
   return new Promise((resolve, reject) => {
@@ -42,6 +51,14 @@ async function savePaperAndQuestions(paper, questions) {
   await new Promise((resolve, reject) => {
     const transaction = db.transaction([PAPER_STORE, QUESTION_STORE], 'readwrite');
     transaction.objectStore(PAPER_STORE).put(paper);
+    questions.forEach((question) => transaction.objectStore(QUESTION_STORE).put(question));
+    transaction.oncomplete = resolve; transaction.onerror = () => reject(transaction.error);
+  });
+}
+async function saveQuestionUpdates(questions) {
+  const db = await database();
+  await new Promise((resolve, reject) => {
+    const transaction = db.transaction(QUESTION_STORE, 'readwrite');
     questions.forEach((question) => transaction.objectStore(QUESTION_STORE).put(question));
     transaction.oncomplete = resolve; transaction.onerror = () => reject(transaction.error);
   });
@@ -115,7 +132,7 @@ function questionsFromPages(pages, metadata, answers) {
         }
       });
       if (!questionText || ['A', 'B', 'C', 'D'].some((label) => !options[label])) return;
-      questions.push({ id: createId(), paperId: metadata.id, number, questionText, options, answer: answers.get(number), topic: metadata.topic || 'Uncategorised', year: metadata.year, session: metadata.session, variant: metadata.variant, sourcePage: pageIndex + 1, signature: textKey(`${questionText}-${options.A}-${options.B}-${options.C}-${options.D}`), importedAt: new Date().toISOString(), source: metadata.source || 'User-imported question paper and mark scheme', attribution: metadata.attribution || '' });
+      questions.push({ id: createId(), paperId: metadata.id, number, questionText, options, answer: answers.get(number), topic: metadata.topic && metadata.topic !== 'Uncategorised' ? metadata.topic : classifyTopic(questionText), year: metadata.year, session: metadata.session, variant: metadata.variant, sourcePage: pageIndex + 1, signature: textKey(`${questionText}-${options.A}-${options.B}-${options.C}-${options.D}`), importedAt: new Date().toISOString(), source: metadata.source || 'User-imported question paper and mark scheme', attribution: metadata.attribution || '' });
     });
   });
   return questions;
@@ -172,13 +189,47 @@ function QuestionPagePreview({ file, pageNumber }) {
   return <div className='mcq-source-page'><p>Original page {pageNumber} - diagrams, tables and graphs</p>{status && <span>{status}</span>}<canvas ref={canvas} className={status ? 'loading' : ''} /></div>;
 }
 
-export default function EconomicsPractice({ state, persist }) {
+function ArcadeQuiz({ session, question, paper, index, answers, score, streak, onAnswer, onNext, onFinish, onExit }) {
+  const selected = answers[question.id];
+  const correct = selected === question.answer;
+  const isLast = index === session.ids.length - 1;
+
+  return <section className='economics-practice arcade-quiz'>
+    <header className='arcade-topbar'>
+      <div><p>ECONOMICS QUICK QUIZ</p><strong>Question {index + 1} / {session.ids.length}</strong></div>
+      <div className='arcade-score'><span>Score <b>{score}</b></span><span>Streak <b>{streak} 🔥</b></span><button type='button' className='quiet-button' onClick={onExit}>Leave quiz</button></div>
+    </header>
+    <main className='arcade-question-card'>
+      <div className='arcade-question-number'>{question.number}</div>
+      <p className='arcade-topic'>{question.topic} · {question.year || 'Imported paper'} {question.session}</p>
+      <h2>{question.questionText}</h2>
+      {paper?.questionPdf && <details className='arcade-source'><summary>View the original paper page, graphs and diagrams</summary><QuestionPagePreview file={paper.questionPdf} pageNumber={question.sourcePage} /></details>}
+    </main>
+    <div className='arcade-options' aria-label='Answer choices'>
+      {['A', 'B', 'C', 'D'].map((choice, choiceIndex) => {
+        const state = selected ? (choice === question.answer ? ' correct' : choice === selected ? ' incorrect' : ' muted') : '';
+        return <button key={choice} type='button' className={`arcade-answer option-${choiceIndex + 1}${state}`} disabled={Boolean(selected)} onClick={() => onAnswer(choice)}><b>{choice}</b><span>{question.options[choice]}</span></button>;
+      })}
+    </div>
+    {selected && <aside className={`arcade-feedback ${correct ? 'correct' : 'incorrect'}`}><strong>{correct ? 'Correct — nice work!' : `Not quite — the answer is ${question.answer}.`}</strong><p>{questionExplanation(question)}</p><small>The answer key is from the matched official mark scheme. The explanation is app guidance, not an official examiner explanation.</small></aside>}
+    <footer className='arcade-actions'>
+      <span>{selected ? (correct ? '+100 points' : 'Keep going — the next question is ready.') : 'Pick an answer, or use A, B, C or D on your keyboard.'}</span>
+      {selected && !isLast && <button type='button' onClick={onNext}>Next question →</button>}
+      {selected && isLast && <button type='button' onClick={onFinish}>Finish and save →</button>}
+    </footer>
+  </section>;
+}
+
+export default function EconomicsPractice({ state, persist, initialMode = 'random', initialTopic = 'All topics' }) {
+  const launchParams = new URLSearchParams(window.location.search);
+  const launchMode = launchParams.get('mode') || initialMode;
+  const launchTopic = launchParams.get('topic') || initialTopic;
   const [questions, setQuestions] = useState([]); const [papers, setPapers] = useState([]); const [loading, setLoading] = useState(true);
-  const [mode, setMode] = useState('random'); const [topic, setTopic] = useState('All topics'); const [paperId, setPaperId] = useState(''); const [count, setCount] = useState(10);
+  const [mode, setMode] = useState(launchMode); const [topic, setTopic] = useState(launchTopic); const [paperId, setPaperId] = useState(''); const [count, setCount] = useState(10);
   const [session, setSession] = useState(null); const [index, setIndex] = useState(0); const [answers, setAnswers] = useState({}); const [flags, setFlags] = useState({}); const [submitted, setSubmitted] = useState(false); const [startedAt, setStartedAt] = useState(0); const [now, setNow] = useState(Date.now());
   const [importDraft, setImportDraft] = useState({ year: '', session: 'May/June', variant: '11', topic: 'Uncategorised' }); const [questionPdf, setQuestionPdf] = useState(null); const [markPdf, setMarkPdf] = useState(null); const [importing, setImporting] = useState(false); const [notice, setNotice] = useState('Preparing the authorised Economics library for this device…'); const fileUrls = useRef([]); const starterRequested = useRef(false);
   const progress = state.economicsPractice || { attempts: [], sessions: [], dailyChallenges: {} };
-  const refresh = async () => { setLoading(true); try { const [storedQuestions, storedPapers] = await Promise.all([readAll(QUESTION_STORE), readAll(PAPER_STORE)]); setQuestions(storedQuestions.sort((a, b) => a.year.localeCompare(b.year) || a.number - b.number)); setPapers(storedPapers.sort((a, b) => b.importedAt.localeCompare(a.importedAt))); return storedQuestions; } catch { setNotice('Local question storage is unavailable in this browser.'); return []; } finally { setLoading(false); } };
+  const refresh = async () => { setLoading(true); try { const [storedQuestions, storedPapers] = await Promise.all([readAll(QUESTION_STORE), readAll(PAPER_STORE)]); const classified = storedQuestions.map((question) => question.topic === 'Uncategorised' ? { ...question, topic: classifyTopic(question.questionText) } : question); const changed = classified.filter((question, index) => question !== storedQuestions[index]); if (changed.length) await saveQuestionUpdates(changed); setQuestions(classified.sort((a, b) => a.year.localeCompare(b.year) || a.number - b.number)); setPapers(storedPapers.sort((a, b) => b.importedAt.localeCompare(a.importedAt))); return classified; } catch { setNotice('Local question storage is unavailable in this browser.'); return []; } finally { setLoading(false); } };
   useEffect(() => {
     let cancelled = false;
     document.querySelector('.mcq-import input[type="file"]')?.setAttribute('accept', 'application/pdf,.pdf,application/zip,.zip');
@@ -197,7 +248,7 @@ export default function EconomicsPractice({ state, persist }) {
   useEffect(() => { if (!session?.timed || submitted) return undefined; const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, [session, submitted]);
   useEffect(() => { if (!session || submitted) return; const draft = { session, index, answers, flags, startedAt, savedAt: Date.now() }; localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); }, [session, index, answers, flags, startedAt, submitted]);
   useEffect(() => { const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); if (draft?.session?.ids?.length) { setSession(draft.session); setIndex(draft.index || 0); setAnswers(draft.answers || {}); setFlags(draft.flags || {}); setStartedAt(draft.startedAt || Date.now()); setNotice('Resumed your saved Economics practice session.'); } }, []);
-  useEffect(() => { const onKey = (event) => { if (!session || submitted || event.target.matches('input,textarea,select')) return; const key = event.key.toUpperCase(); if (['A', 'B', 'C', 'D'].includes(key)) setAnswers((current) => ({ ...current, [session.ids[index]]: key })); if (event.key === 'ArrowRight') setIndex((current) => Math.min(session.ids.length - 1, current + 1)); if (event.key === 'ArrowLeft') setIndex((current) => Math.max(0, current - 1)); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [session, index, submitted]);
+  useEffect(() => { const onKey = (event) => { if (!session || submitted || event.target.matches('input,textarea,select')) return; const key = event.key.toUpperCase(); if (['A', 'B', 'C', 'D'].includes(key)) setAnswers((current) => (session.mode === 'arcade' && current[session.ids[index]] ? current : { ...current, [session.ids[index]]: key })); if (event.key === 'ArrowRight') setIndex((current) => Math.min(session.ids.length - 1, current + 1)); if (event.key === 'ArrowLeft') setIndex((current) => Math.max(0, current - 1)); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [session, index, submitted]);
 
   const topics = ['All topics', ...new Set(questions.map((question) => question.topic))];
   const questionMap = useMemo(() => new Map(questions.map((question) => [question.id, question])), [questions]);
@@ -211,7 +262,7 @@ export default function EconomicsPractice({ state, persist }) {
     if (mode === 'paper') pool = questions.filter((question) => question.paperId === paperId);
     if (mode === 'mistakes') { const missed = new Set(progress.attempts.filter((attempt) => !attempt.correct).map((attempt) => attempt.questionId)); pool = questions.filter((question) => missed.has(question.id)); }
     if (mode === 'weakness') { const totals = {}; progress.attempts.forEach((attempt) => { const question = questionMap.get(attempt.questionId); if (!question) return; const item = totals[question.topic] || { correct: 0, count: 0 }; item.count += 1; item.correct += attempt.correct ? 1 : 0; totals[question.topic] = item; }); const weakest = Object.entries(totals).sort(([, a], [, b]) => a.correct / a.count - b.correct / b.count)[0]?.[0]; if (weakest) pool = questions.filter((question) => question.topic === weakest); }
-    if (mode === 'random' || mode === 'topic' || mode === 'weakness') pool = shuffle(pool).slice(0, Math.max(1, Math.min(30, Number(count) || 10)));
+    if (mode === 'random' || mode === 'topic' || mode === 'weakness' || mode === 'arcade') pool = shuffle(pool).slice(0, Math.max(1, Math.min(30, Number(count) || 10)));
     if (mode === 'daily') pool = shuffle(pool).slice(0, 5);
     if (mode === 'exam') pool = shuffle(pool).slice(0, 30);
     if (!pool.length) { setNotice(mode === 'mistakes' ? 'No incorrect imported questions yet.' : 'Import a matching question paper and mark scheme first.'); return; }
@@ -225,7 +276,7 @@ export default function EconomicsPractice({ state, persist }) {
     setIndex(0); setAnswers({}); setFlags({}); setSubmitted(false); setStartedAt(started); setNow(started);
     setNotice(timed && pool.length < 30 ? `Only ${pool.length} validated questions are available; add more papers for a full 30-question exam.` : '');
   };
-  const answer = (choice) => { if (!activeQuestion || submitted) return; setAnswers((current) => ({ ...current, [activeQuestion.id]: choice })); };
+  const answer = (choice) => { if (!activeQuestion || submitted || (session?.mode === 'arcade' && answers[activeQuestion.id])) return; setAnswers((current) => ({ ...current, [activeQuestion.id]: choice })); };
   const finish = () => { if (!session) return; if (session.resultSaved) { setSession(null); setSubmitted(false); return; } const completedAt = Date.now(); const records = session.ids.map((id) => ({ questionId: id, selected: answers[id] || null, correct: answers[id] === questionMap.get(id)?.answer, skipped: !answers[id], topic: questionMap.get(id)?.topic, mode: session.mode, completedAt: new Date(completedAt).toISOString(), elapsedMs: Math.round((completedAt - startedAt) / Math.max(1, session.ids.length)) })); const correct = records.filter((record) => record.correct).length; const xp = correct * 5 + (session.mode === 'paper' || session.mode === 'exam' ? 25 : 0); const summary = { id: session.id, mode: session.mode, date: new Date(completedAt).toISOString(), total: records.length, correct, score: Math.round(correct / records.length * 100), durationMs: completedAt - startedAt };
     const nextProgress = { attempts: [...progress.attempts, ...records].slice(-1500), sessions: [...progress.sessions, summary].slice(-100), dailyChallenges: { ...progress.dailyChallenges, [today()]: (progress.dailyChallenges?.[today()] || 0) + records.length } };
     const transaction = { id: `economics:${session.id}`, amount: xp, createdAt: summary.date, note: `${summary.title || session.title}: ${correct}/${records.length}` };
@@ -310,6 +361,12 @@ export default function EconomicsPractice({ state, persist }) {
       setImporting(false); setNotice(error.response?.data?.message || 'The authorised starter paper could not be retrieved.');
     }
   };
+  if (session?.mode === 'arcade' && activeQuestion) {
+    const answeredIds = session.ids.slice(0, index + 1);
+    const score = session.ids.reduce((total, id) => total + (answers[id] === questionMap.get(id)?.answer ? 100 : 0), 0);
+    const streak = answeredIds.reduce((total, id) => answers[id] === questionMap.get(id)?.answer ? total + 1 : answers[id] ? 0 : total, 0);
+    return <ArcadeQuiz session={session} question={activeQuestion} paper={sourcePaper} index={index} answers={answers} score={score} streak={streak} onAnswer={answer} onNext={() => setIndex((value) => Math.min(session.ids.length - 1, value + 1))} onFinish={finish} onExit={() => { localStorage.removeItem(DRAFT_KEY); setSession(null); }} />;
+  }
   const totals = progress.attempts.reduce((result, attempt) => ({ correct: result.correct + (attempt.correct ? 1 : 0), count: result.count + 1, skipped: result.skipped + (attempt.skipped ? 1 : 0), ms: result.ms + (attempt.elapsedMs || 0) }), { correct: 0, count: 0, skipped: 0, ms: 0 });
   const byTopic = topics.filter((item) => item !== 'All topics').map((item) => { const attempts = progress.attempts.filter((attempt) => attempt.topic === item); return { topic: item, count: attempts.length, accuracy: attempts.length ? Math.round(attempts.filter((attempt) => attempt.correct).length / attempts.length * 100) : 0 }; }).sort((a, b) => a.accuracy - b.accuracy);
   if (loading) return <section className='quest9-card economics-practice'><h2>Economics practice is loading…</h2></section>;

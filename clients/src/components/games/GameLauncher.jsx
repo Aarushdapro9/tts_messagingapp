@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { createGameMatch, fetchGameLeaderboard } from '../../apis/games';
 import { createReport } from '../../apis/admin';
@@ -31,7 +32,15 @@ const miniGolfMaps = [
   { id: 'classic-2d-mini-golf', name: '2D Mini Golf', detail: 'Five original levels with moving obstacles' },
 ];
 
+const educationGames = [
+  { id: 'economics-quick-quiz', icon: 'QUIZ', name: 'Economics Quick Quiz', detail: 'Large answer tiles, instant marking and streaks', mode: 'arcade' },
+  { id: 'economics-topic-practice', icon: 'TOPIC', name: 'Economics Topic Practice', detail: 'Choose a syllabus topic and strengthen it', mode: 'topic' },
+  { id: 'economics-timed-paper', icon: '45', name: 'Economics Exam Sprint', detail: '30 Paper 1 questions in 45 minutes', mode: 'exam' },
+  { id: 'economics-diagram-practice', icon: 'CHART', name: 'Economics Diagram Practice', detail: 'Use original paper pages for graphs, tables and diagrams', mode: 'random', diagrams: true },
+];
+
 export default function GameLauncher({ chatId, onMatchCreated }) {
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [choosingMap, setChoosingMap] = useState(false);
@@ -123,6 +132,7 @@ export default function GameLauncher({ chatId, onMatchCreated }) {
       <div className='game-catalog-tabs' role='tablist' aria-label='Game type'>
         <button type='button' role='tab' aria-selected={tab === 'multiplayer'} className={tab === 'multiplayer' ? 'game-catalog-tab-active' : ''} onClick={() => setTab('multiplayer')}>Multiplayer</button>
         <button type='button' role='tab' aria-selected={tab === 'single-player'} className={tab === 'single-player' ? 'game-catalog-tab-active' : ''} onClick={() => setTab('single-player')}>Single player</button>
+        <button type='button' role='tab' aria-selected={tab === 'education'} className={tab === 'education' ? 'game-catalog-tab-active' : ''} onClick={() => setTab('education')}>Educational</button>
       </div>
       {tab === 'multiplayer' && <>{leaderboard.length > 0 && <section className='game-leaderboard'><b>Top players</b><ol>{leaderboard.slice(0, 3).map((entry, index) => <li key={entry.id}><span>#{index + 1} {entry.name}</span><strong>{entry.wins} wins</strong></li>)}</ol></section>}{multiplayerGames.map((game) => game.id === 'mini-golf' ? <div key={game.id} className='game-catalog-mini-golf'>
         <button type='button' className='game-catalog-card' disabled={creating} onClick={() => setChoosingMap((value) => !value)}>
@@ -145,6 +155,7 @@ export default function GameLauncher({ chatId, onMatchCreated }) {
           <button type='button' className={isFavorite(game.id) ? 'single-player-favorite single-player-favorite-active' : 'single-player-favorite'} onClick={() => toggleFavorite(game.id)} aria-label={`${isFavorite(game.id) ? 'Remove' : 'Add'} ${game.name} ${isFavorite(game.id) ? 'from' : 'to'} favourites`} aria-pressed={isFavorite(game.id)}>{isFavorite(game.id) ? '★' : '☆'}</button>
         </div>)}</div>
       </div>}
+      {tab === 'education' && <div className='education-game-catalog' role='tabpanel'><p>Private revision activities open in the owner&apos;s Quest 9 workspace. Economics questions keep their matched mark-scheme keys and original paper pages for diagrams.</p>{educationGames.map((game) => <button key={game.id} type='button' className='education-game-card' onClick={() => { setOpen(false); navigate(`/quest-9?tab=economics&mode=${game.mode}${game.diagrams ? '&diagrams=1' : ''}`); }}><span className='game-catalog-icon'>{game.icon}</span><span><b>{game.name}</b><small>{game.detail}</small></span><em>Open →</em></button>)}<small className='education-game-note'>Topic practice groups imported questions automatically. Diagram, graph and table questions show their uncropped original PDF page before you answer.</small></div>}
     </div>}
     {singlePlayerGame && <SinglePlayerGameScreen game={singlePlayerGame} onClose={() => setSinglePlayerGame(null)} onReport={(report) => reportSinglePlayerGame(singlePlayerGame, report)} />}
   </div>;
