@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import JSZip from 'jszip';
-import { upload } from '@vercel/blob/client';
-import { getEconomicsArchive, getEconomicsStarterPaper, quest9AuthHeaders } from '../apis/quest9';
+import { getEconomicsStarterPaper } from '../apis/quest9';
 
 GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.js', import.meta.url).toString();
 
@@ -10,6 +9,7 @@ const DATABASE = 'quest9-economics-mcq-v1';
 const PAPER_STORE = 'papers';
 const QUESTION_STORE = 'questions';
 const DRAFT_KEY = 'quest9-economics-active-session-v1';
+const PUBLIC_ARCHIVE_URL = `${process.env.PUBLIC_URL || ''}/economics/cambridge-igcse-economics-0455-papers.zip`;
 const MODES = [
   ['topic', 'Topic practice'], ['random', 'Random practice'], ['paper', 'Past paper'],
   ['exam', 'Timed exam'], ['mistakes', 'Mistakes'], ['weakness', 'Weakness practice'], ['daily', 'Daily challenge'],
@@ -186,7 +186,7 @@ export default function EconomicsPractice({ state, persist }) {
       const storedQuestions = await refresh();
       if (cancelled || storedQuestions.length || starterRequested.current) return;
       starterRequested.current = true;
-      await installPrivateArchive();
+      await installPublicArchive();
     };
     initialise();
     const urls = fileUrls.current;
@@ -251,36 +251,22 @@ export default function EconomicsPractice({ state, persist }) {
     } finally { setImporting(false); }
   };
   const importPapers = async () => {
-    if (questionPdf?.name?.toLowerCase().endsWith('.zip')) { await installPrivateArchive(questionPdf); return; }
+    if (questionPdf?.name?.toLowerCase().endsWith('.zip')) { await importArchive(questionPdf); return; }
     if (!questionPdf && !markPdf) { await importStarterPaper(); return; }
     if (!questionPdf || !markPdf) { setNotice('Select both a question paper and its matching mark scheme, or clear both fields to add the authorised starter paper.'); return; }
     await importPair(questionPdf, markPdf, { ...importDraft, source: 'User-imported local PDFs' });
   };
-  const installPrivateArchive = async (file = null) => {
+  const installPublicArchive = async () => {
     try {
       setImporting(true);
-      if (file) {
-        if (!/\.zip$/i.test(file.name) || file.size > 30 * 1024 * 1024) throw new Error('Choose the authorised Economics ZIP archive (up to 30 MB).');
-        setNotice('Saving the authorised archive to private storage…');
-        await upload('quest9/economics/0455-authorised-papers.zip', file, {
-          access: 'private', contentType: 'application/zip', multipart: true,
-          handleUploadUrl: '/api/quest9/economics/archive/upload', headers: quest9AuthHeaders(),
-        });
-        setNotice('Private archive saved. Validating paper and mark-scheme pairs on this device…');
-        await importArchive(file);
-        return;
-      }
-      setNotice('Checking the private authorised Economics archive…');
-      const archive = await getEconomicsArchive();
-      if (!archive.available) { await importStarterPaper(); return; }
-      setNotice('Downloading the private authorised archive for this device…');
-      const response = await fetch(archive.url);
+      setNotice('Downloading the authorised Economics archive…');
+      const response = await fetch(PUBLIC_ARCHIVE_URL);
       if (!response.ok) throw new Error(`Archive download failed (${response.status}).`);
       const blob = await response.blob();
       await importArchive(new File([blob], '0455-authorised-papers.zip', { type: 'application/zip' }));
     } catch (error) {
-      setNotice(error.response?.data?.message || error.message || 'The private archive could not be installed.');
-      if (!file) await importStarterPaper();
+      setNotice(error.message || 'The authorised archive could not be installed.');
+      await importStarterPaper();
     } finally { setImporting(false); }
   };
   const importArchive = async (archive) => {
