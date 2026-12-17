@@ -1,5 +1,10 @@
 import { getDatabase, updateDatabase } from '../storage/store.js';
 import { calculateQuest9Summary, completeQuest, generateQuestState, regenerateFutureQuestPlan, validateQuestState } from '../services/quest9.js';
+import { head, issueSignedToken, presignUrl } from '@vercel/blob';
+import { handleUpload } from '@vercel/blob/client';
+
+const ECONOMICS_ARCHIVE_PATH = 'quest9/economics/0455-authorised-papers.zip';
+const ECONOMICS_ARCHIVE_MAX_BYTES = 30 * 1024 * 1024;
 
 const STARTER_PAPER = {
   year: '2024', session: 'May/June', variant: '11', topic: 'Uncategorised',
@@ -79,5 +84,49 @@ export const getEconomicsStarterPaper = async (req, res) => {
     return res.json({ metadata: STARTER_PAPER, questionPdf, markSchemePdf });
   } catch (error) {
     return res.status(502).json({ message: error.message || 'Unable to retrieve the authorised starter paper.' });
+  }
+};
+
+// The papers are never bundled with the client or exposed as a public asset.
+// An authenticated owner receives a short-lived read URL only when needed.
+export const getEconomicsArchive = async (req, res) => {
+  try {
+    const archive = await head(ECONOMICS_ARCHIVE_PATH);
+    const validUntil = Date.now() + (5 * 60 * 1000);
+    const signedToken = await issueSignedToken({ pathname: ECONOMICS_ARCHIVE_PATH, operations: ['get'], validUntil });
+    const { presignedUrl } = await presignUrl(signedToken, {
+      access: 'private', operation: 'get', pathname: ECONOMICS_ARCHIVE_PATH, validUntil,
+    });
+    res.set('Cache-Control', 'private, no-store');
+    return res.json({ available: true, url: presignedUrl, size: archive.size, updatedAt: archive.uploadedAt });
+  } catch (error) {
+    if (/not found|does not exist/i.test(error.message || '')) return res.json({ available: false });
+    return res.status(503).json({ message: 'The private Economics archive is unavailable right now.' });
+  }
+};
+
+// handleUpload verifies Vercel Blob's signed completion callback before it can
+// invoke onUploadCompleted. Browser token requests are owner-authenticated by
+// the route middleware.
+export const uploadEconomicsArchive = async (req, res) => {
+  try {
+    const response = await handleUpload({
+      body: req.body,
+      request: req,
+      onBeforeGenerateToken: async (pathname) => {
+        if (pathname !== ECONOMICS_ARCHIVE_PATH) throw new Error('Unexpected archive path.');
+        return {
+          allowedContentTypes: ['application/zip', 'application/x-zip-compressed'],
+          maximumSizeInBytes: ECONOMICS_ARCHIVE_MAX_BYTES,
+          allowOverwrite: true,
+          addRandomSuffix: false,
+          tokenPayload: 'owner-authorised-economics-archive',
+        };
+      },
+      onUploadCompleted: async () => {},
+    });
+    return res.status(200).json(response);
+  } catch (error) {
+    return res.status(400).json({ message: error.message || 'Unable to prepare the private archive upload.' });
   }
 };

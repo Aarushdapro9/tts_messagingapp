@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import JSZip from 'jszip';
-import { getEconomicsStarterPaper } from '../apis/quest9';
+import { upload } from '@vercel/blob/client';
+import { getEconomicsArchive, getEconomicsStarterPaper, quest9AuthHeaders } from '../apis/quest9';
 
 GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.js', import.meta.url).toString();
 
@@ -175,7 +176,7 @@ export default function EconomicsPractice({ state, persist }) {
   const [questions, setQuestions] = useState([]); const [papers, setPapers] = useState([]); const [loading, setLoading] = useState(true);
   const [mode, setMode] = useState('random'); const [topic, setTopic] = useState('All topics'); const [paperId, setPaperId] = useState(''); const [count, setCount] = useState(10);
   const [session, setSession] = useState(null); const [index, setIndex] = useState(0); const [answers, setAnswers] = useState({}); const [flags, setFlags] = useState({}); const [submitted, setSubmitted] = useState(false); const [startedAt, setStartedAt] = useState(0); const [now, setNow] = useState(Date.now());
-  const [importDraft, setImportDraft] = useState({ year: '', session: 'May/June', variant: '11', topic: 'Uncategorised' }); const [questionPdf, setQuestionPdf] = useState(null); const [markPdf, setMarkPdf] = useState(null); const [importing, setImporting] = useState(false); const [notice, setNotice] = useState('Preparing the authorised June 2024 Paper 1 starter set for this device…'); const fileUrls = useRef([]); const starterRequested = useRef(false);
+  const [importDraft, setImportDraft] = useState({ year: '', session: 'May/June', variant: '11', topic: 'Uncategorised' }); const [questionPdf, setQuestionPdf] = useState(null); const [markPdf, setMarkPdf] = useState(null); const [importing, setImporting] = useState(false); const [notice, setNotice] = useState('Preparing the authorised Economics library for this device…'); const fileUrls = useRef([]); const starterRequested = useRef(false);
   const progress = state.economicsPractice || { attempts: [], sessions: [], dailyChallenges: {} };
   const refresh = async () => { setLoading(true); try { const [storedQuestions, storedPapers] = await Promise.all([readAll(QUESTION_STORE), readAll(PAPER_STORE)]); setQuestions(storedQuestions.sort((a, b) => a.year.localeCompare(b.year) || a.number - b.number)); setPapers(storedPapers.sort((a, b) => b.importedAt.localeCompare(a.importedAt))); return storedQuestions; } catch { setNotice('Local question storage is unavailable in this browser.'); return []; } finally { setLoading(false); } };
   useEffect(() => {
@@ -185,7 +186,7 @@ export default function EconomicsPractice({ state, persist }) {
       const storedQuestions = await refresh();
       if (cancelled || storedQuestions.length || starterRequested.current) return;
       starterRequested.current = true;
-      await importStarterPaper();
+      await installPrivateArchive();
     };
     initialise();
     const urls = fileUrls.current;
@@ -250,10 +251,37 @@ export default function EconomicsPractice({ state, persist }) {
     } finally { setImporting(false); }
   };
   const importPapers = async () => {
-    if (questionPdf?.name?.toLowerCase().endsWith('.zip')) { await importArchive(questionPdf); return; }
+    if (questionPdf?.name?.toLowerCase().endsWith('.zip')) { await installPrivateArchive(questionPdf); return; }
     if (!questionPdf && !markPdf) { await importStarterPaper(); return; }
     if (!questionPdf || !markPdf) { setNotice('Select both a question paper and its matching mark scheme, or clear both fields to add the authorised starter paper.'); return; }
     await importPair(questionPdf, markPdf, { ...importDraft, source: 'User-imported local PDFs' });
+  };
+  const installPrivateArchive = async (file = null) => {
+    try {
+      setImporting(true);
+      if (file) {
+        if (!/\.zip$/i.test(file.name) || file.size > 30 * 1024 * 1024) throw new Error('Choose the authorised Economics ZIP archive (up to 30 MB).');
+        setNotice('Saving the authorised archive to private storage…');
+        await upload('quest9/economics/0455-authorised-papers.zip', file, {
+          access: 'private', contentType: 'application/zip', multipart: true,
+          handleUploadUrl: '/api/quest9/economics/archive/upload', headers: quest9AuthHeaders(),
+        });
+        setNotice('Private archive saved. Validating paper and mark-scheme pairs on this device…');
+        await importArchive(file);
+        return;
+      }
+      setNotice('Checking the private authorised Economics archive…');
+      const archive = await getEconomicsArchive();
+      if (!archive.available) { await importStarterPaper(); return; }
+      setNotice('Downloading the private authorised archive for this device…');
+      const response = await fetch(archive.url);
+      if (!response.ok) throw new Error(`Archive download failed (${response.status}).`);
+      const blob = await response.blob();
+      await importArchive(new File([blob], '0455-authorised-papers.zip', { type: 'application/zip' }));
+    } catch (error) {
+      setNotice(error.response?.data?.message || error.message || 'The private archive could not be installed.');
+      if (!file) await importStarterPaper();
+    } finally { setImporting(false); }
   };
   const importArchive = async (archive) => {
     setImporting(true); setNotice('Reading authorised Economics archive and matching question papers to mark schemes...');
