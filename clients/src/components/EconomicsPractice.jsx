@@ -265,7 +265,12 @@ export default function EconomicsPractice({ state, persist, initialMode = 'rando
     if (mode === 'random' || mode === 'topic' || mode === 'weakness' || mode === 'arcade') pool = shuffle(pool).slice(0, Math.max(1, Math.min(30, Number(count) || 10)));
     if (mode === 'daily') pool = shuffle(pool).slice(0, 5);
     if (mode === 'exam') pool = shuffle(pool).slice(0, 30);
-    if (!pool.length) { setNotice(mode === 'mistakes' ? 'No incorrect imported questions yet.' : 'Import a matching question paper and mark scheme first.'); return; }
+    if (!pool.length) {
+      if (mode === 'mistakes') setNotice('No incorrect imported questions yet.');
+      else if (importing) setNotice('Your authorised question library is still being prepared. The first complete paper will appear automatically.');
+      else setNotice('No validated questions are installed yet. Select Install question library below.');
+      return;
+    }
     const timed = mode === 'exam';
     const started = Date.now();
     setSession({
@@ -330,7 +335,7 @@ export default function EconomicsPractice({ state, persist, initialMode = 'rando
         if (!parsed) return;
         pairs.set(parsed.key, { ...(pairs.get(parsed.key) || {}), [parsed.kind]: { entry, name } });
       });
-      const existing = new Set(questions.map((question) => question.signature)); let imported = 0; let skipped = 0;
+      const existing = new Set(questions.map((question) => question.signature)); let imported = 0; let skipped = 0; let firstProblem = '';
       for (const [key, pair] of pairs) {
         if (!pair.QP || !pair.MS) { skipped += 1; continue; }
         setNotice(`Validating ${key} (${imported + skipped + 1} of ${pairs.size})...`);
@@ -342,11 +347,28 @@ export default function EconomicsPractice({ state, persist, initialMode = 'rando
           const [questionPages, markPages] = await Promise.all([extractPdfPages(questionFile), extractPdfPages(schemeFile)]);
           const paper = { id: createId(), ...archiveMetadata(key), questionPdf: questionFile, markPdf: schemeFile, importedAt: new Date().toISOString() };
           const answers = answersFromText(markPages); const candidates = questionsFromPages(questionPages, paper, answers); const unique = candidates.filter((question) => !existing.has(question.signature));
-          if (answers.size !== 30 || unique.length !== 30) { skipped += 1; continue; }
-          unique.forEach((question) => existing.add(question.signature)); await savePaperAndQuestions({ ...paper, count: unique.length }, unique); imported += 1;
-        } catch { skipped += 1; }
+          if (answers.size !== 30 || unique.length !== 30) {
+            skipped += 1;
+            if (!firstProblem) firstProblem = `${key}: found ${answers.size} answer keys and ${unique.length} readable questions.`;
+            continue;
+          }
+          const paperRecord = { ...paper, count: unique.length };
+          unique.forEach((question) => existing.add(question.signature));
+          await savePaperAndQuestions(paperRecord, unique);
+          imported += 1;
+          // One saved Paper 1 is enough to start practice; the remaining archive
+          // continues in the background instead of keeping the UI empty.
+          setQuestions((current) => [...current, ...unique].filter((question, index, list) => list.findIndex((item) => item.id === question.id) === index).sort((a, b) => a.importedAt.localeCompare(b.importedAt) || a.number - b.number));
+          setPapers((current) => [paperRecord, ...current.filter((item) => item.id !== paperRecord.id)]);
+          setNotice(imported === 1
+            ? `First paper installed: ${unique.length} questions are ready to practise. Preparing additional papers in the background…`
+            : `${imported} papers installed (${imported * 30} questions ready). Preparing additional papers in the background…`);
+        } catch (pairError) { skipped += 1; if (!firstProblem) firstProblem = `${key}: ${pairError.message || 'could not be read'}`; }
       }
-      await refresh(); setQuestionPdf(null); setMarkPdf(null); setNotice(`Imported ${imported} complete papers locally. ${skipped} incomplete or non-standard pairs were skipped safely.`);
+      await refresh(); setQuestionPdf(null); setMarkPdf(null);
+      setNotice(imported
+        ? `Installed ${imported} complete papers (${imported * 30} questions). ${skipped} incomplete or non-standard pairs were skipped safely.`
+        : `No complete Paper 1 pair could be installed. ${firstProblem || 'Try Install question library again; the archive stays available.'}`);
     } catch (error) { setNotice(error.message || 'Unable to read this ZIP archive.'); } finally { setImporting(false); }
   };
   const importStarterPaper = async () => {
@@ -361,6 +383,7 @@ export default function EconomicsPractice({ state, persist, initialMode = 'rando
       setImporting(false); setNotice(error.response?.data?.message || 'The authorised starter paper could not be retrieved.');
     }
   };
+  if (!loading && !questions.length) return <section className='quest9-card economics-practice mcq-library-install'><p>IGCSE ECONOMICS 0455 · PAPER 1</p><h2>Install your authorised question library</h2><span>The first validated 30-question paper becomes available immediately. The rest of the authorised archive then installs on this device in the background.</span><button type='button' disabled={importing} onClick={() => { starterRequested.current = true; installPublicArchive(); }}>{importing ? 'Preparing question library…' : 'Install question library'}</button><a href={PUBLIC_ARCHIVE_URL} download>Download the authorised archive</a>{notice && <p className='mcq-notice'>{notice}</p>}</section>;
   if (session?.mode === 'arcade' && activeQuestion) {
     const answeredIds = session.ids.slice(0, index + 1);
     const score = session.ids.reduce((total, id) => total + (answers[id] === questionMap.get(id)?.answer ? 100 : 0), 0);
