@@ -328,6 +328,7 @@ function questionsFromPages(pages, metadata, answers) {
 }
 
 function questionExplanation(question) {
+  if (!question) return 'This question is no longer installed on this device.';
   return `Answer ${question.answer} is the imported answer-key selection. The app does not invent an official explanation; add your own note after checking the official mark scheme.`;
 }
 
@@ -549,6 +550,7 @@ export default function EconomicsPractice({
   const [answers, setAnswers] = useState({});
   const [flags, setFlags] = useState({});
   const [submitted, setSubmitted] = useState(false);
+  const [showResults, setShowResults] = useState(false);
   const [startedAt, setStartedAt] = useState(0);
   const [now, setNow] = useState(Date.now());
   const [importDraft, setImportDraft] = useState({
@@ -766,6 +768,7 @@ export default function EconomicsPractice({
     setAnswers({});
     setFlags({});
     setSubmitted(false);
+    setShowResults(false);
     setStartedAt(started);
     setNow(started);
     setNotice(
@@ -786,6 +789,7 @@ export default function EconomicsPractice({
   const finish = async () => {
     if (!session) return;
     if (session.resultSaved) {
+      setShowResults(false);
       setSession(null);
       setSubmitted(false);
       return;
@@ -854,6 +858,7 @@ export default function EconomicsPractice({
     if (!saved && persistEconomics) return;
     setSession({ ...session, resultSaved: true });
     setSubmitted(true);
+    setShowResults(true);
     localStorage.removeItem(DRAFT_KEY);
   };
   const openSource = () => {
@@ -1196,6 +1201,147 @@ export default function EconomicsPractice({
     return (
       <section className="quest9-card economics-practice">
         <h2>Economics practice is loading…</h2>
+      </section>
+    );
+  const sessionRecords = session
+    ? session.ids.map((id, questionIndex) => {
+        const question = questionMap.get(id);
+        const selected = answers[id] || null;
+        return {
+          id,
+          question,
+          questionIndex,
+          selected,
+          correct: selected === question?.answer,
+        };
+      })
+    : [];
+  const sessionCorrect = sessionRecords.filter((record) => record.correct).length;
+  const sessionMistakes = sessionRecords.filter((record) => !record.correct);
+  const currentPaperResult = session?.resultSaved
+    ? {
+        id: session.id,
+        mode: session.mode,
+        date: new Date().toISOString(),
+        score: Math.round(
+          (sessionCorrect / Math.max(1, sessionRecords.length)) * 100
+        ),
+      }
+    : null;
+  const paperHistory = Array.from(
+    new Map(
+      [...(progress.sessions || []), currentPaperResult]
+        .filter((item) => item && ['paper', 'exam'].includes(item.mode))
+        .map((item) => [item.id, item])
+    ).values()
+  )
+    .sort((a, b) => new Date(a.date) - new Date(b.date))
+    .slice(-10);
+  const historyPoints = paperHistory
+    .map((item, itemIndex) => {
+      const x = paperHistory.length === 1 ? 50 : 5 + (itemIndex / (paperHistory.length - 1)) * 90;
+      const y = 94 - Math.max(0, Math.min(100, item.score || 0)) * 0.84;
+      return `${x},${y}`;
+    })
+    .join(' ');
+  const leaveResults = () => {
+    setShowResults(false);
+    setSession(null);
+    setSubmitted(false);
+  };
+  const reviewMistakes = () => {
+    const firstMistake = sessionMistakes[0];
+    if (firstMistake) setIndex(firstMistake.questionIndex);
+    setShowResults(false);
+  };
+  if (session?.resultSaved && showResults)
+    return (
+      <section className="economics-practice paper-results">
+        <header className="economics-session-heading">
+          <div>
+            <p>IGCSE ECONOMICS 0455 · PAPER 1</p>
+            <h2>{session.title} results</h2>
+            <span>Your attempt has been saved and synced before this review.</span>
+          </div>
+          <button type="button" className="quiet-button" onClick={leaveResults}>
+            Back to dashboard
+          </button>
+        </header>
+        <section className="paper-results-hero">
+          <div>
+            <span>Score</span>
+            <strong>{sessionCorrect}/{sessionRecords.length}</strong>
+            <small>{Math.round((sessionCorrect / Math.max(1, sessionRecords.length)) * 100)}% correct</small>
+          </div>
+          <div>
+            <span>To revisit</span>
+            <strong>{sessionMistakes.length}</strong>
+            <small>incorrect or skipped questions</small>
+          </div>
+          <div>
+            <span>Time taken</span>
+            <strong>{Math.max(1, Math.round((Date.now() - startedAt) / 60000))} min</strong>
+            <small>for this attempt</small>
+          </div>
+        </section>
+        <section className="quest9-card paper-history-chart">
+          <div className="section-heading">
+            <div>
+              <p>IMPROVEMENT</p>
+              <h3>Past-paper score trend</h3>
+            </div>
+            <span>{paperHistory.length} saved paper{paperHistory.length === 1 ? '' : 's'}</span>
+          </div>
+          {paperHistory.length ? (
+            <>
+              <svg viewBox="0 0 100 100" role="img" aria-label="Past-paper score trend">
+                <line x1="5" y1="10" x2="95" y2="10" />
+                <line x1="5" y1="52" x2="95" y2="52" />
+                <line x1="5" y1="94" x2="95" y2="94" />
+                <polyline points={historyPoints} />
+                {paperHistory.map((item, itemIndex) => {
+                  const x = paperHistory.length === 1 ? 50 : 5 + (itemIndex / (paperHistory.length - 1)) * 90;
+                  const y = 94 - Math.max(0, Math.min(100, item.score || 0)) * 0.84;
+                  return <circle key={item.id} cx={x} cy={y} r="2.5"><title>{`${item.score}% · ${new Date(item.date).toLocaleDateString()}`}</title></circle>;
+                })}
+              </svg>
+              <div className="paper-history-labels">
+                <span>{paperHistory[0]?.score}% first</span>
+                <span>{paperHistory[paperHistory.length - 1]?.score}% latest</span>
+              </div>
+            </>
+          ) : <p className="mcq-notice">Complete a past paper or timed exam to build your improvement graph.</p>}
+        </section>
+        <section className="quest9-card paper-mistakes">
+          <div className="section-heading">
+            <div>
+              <p>REVIEW</p>
+              <h3>{sessionMistakes.length ? 'Questions to revisit' : 'Perfect paper'}</h3>
+            </div>
+            {sessionMistakes.length > 0 && (
+              <button type="button" onClick={reviewMistakes}>Review in paper</button>
+            )}
+          </div>
+          {sessionMistakes.length ? (
+            <ol>
+              {sessionMistakes.map((record) => (
+                <li key={record.id}>
+                  <div>
+                    <b>Question {record.questionIndex + 1}</b>
+                    <span>{record.question?.questionText || 'Question unavailable on this device.'}</span>
+                  </div>
+                  <p>
+                    Your answer: <strong>{record.selected || 'Skipped'}</strong>
+                    {' · '}Correct answer: <strong>{record.question?.answer || '—'}</strong>
+                  </p>
+                  <small>{record.question?.topic || 'Uncategorised'} · {questionExplanation(record.question)}</small>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="mcq-notice">Excellent work — every submitted answer was correct.</p>
+          )}
+        </section>
       </section>
     );
   if (session && activeQuestion)
