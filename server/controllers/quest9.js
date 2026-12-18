@@ -69,6 +69,19 @@ export const saveEconomicsProgress = async (req, res) => {
   } catch (error) { return res.status(400).json({ message: error.message || 'Unable to sync Economics progress.' }); }
 };
 
+export const resetEconomicsProgress = async (req, res) => {
+  try {
+    const state = await updateDatabase((database) => {
+      const current = ownerQuestState(database);
+      current.economicsPractice = { attempts: [], sessions: [], dailyChallenges: {} };
+      current.xpTransactions = (current.xpTransactions || []).filter((item) => !String(item.id || '').startsWith('economics:'));
+      current.updatedAt = new Date().toISOString();
+      return current;
+    });
+    return res.json({ state, summary: calculateQuest9Summary(state) });
+  } catch (error) { return res.status(400).json({ message: error.message || 'Unable to reset Economics progress.' }); }
+};
+
 export const getQuest9 = async (req, res) => {
   try {
     const database = await getDatabase();
