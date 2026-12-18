@@ -28,6 +28,16 @@ function Quest9() {
   const [selectedDate, setSelectedDate] = useState(todayValue()); const [saving, setSaving] = useState(false); const [focusQuest, setFocusQuest] = useState(null); const [resourceDraft, setResourceDraft] = useState({ title: '', subject: 'Mathematics', type: 'Link', url: '' }); const [mistakeDraft, setMistakeDraft] = useState({ subject: 'Mathematics', topic: '', question: '', correctAnswer: '', category: 'Conceptual misunderstanding' });
   const load = async () => { try { const data = await getQuest9(); setState(data.state); setSummary(data.summary); setSelectedDate((value) => inPlan(value, data.state)); } catch (error) { toast.error(error.response?.data?.error || error.response?.data?.message || 'Unable to open Quest 9.'); } };
   useEffect(() => { let alive = true; (async () => { const data = await validUser(); if (!alive) return; if (!data?.user) return navigate('/login', { replace: true }); if (!data.user.isOwner) return navigate('/chats', { replace: true }); load(); })(); return () => { alive = false; }; }, [navigate]); // owner is also enforced by the API.
+  useEffect(() => {
+    const refreshSharedProgress = async () => {
+      if (document.visibilityState === 'hidden') return;
+      try { const data = await getQuest9(); setState(data.state); setSummary(data.summary); } catch { /* Keep the current view during a transient offline failure. */ }
+    };
+    const timer = window.setInterval(refreshSharedProgress, 20_000);
+    window.addEventListener('focus', refreshSharedProgress);
+    document.addEventListener('visibilitychange', refreshSharedProgress);
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', refreshSharedProgress); document.removeEventListener('visibilitychange', refreshSharedProgress); };
+  }, []);
   useEffect(() => { if (launchParams.get('tab') === 'economics') setTab('Economics Quiz'); }, [launchParams]);
   const persist = async (next, success) => { setState(next); setSaving(true); try { const data = await saveQuest9(next); setState(data.state); setSummary(data.summary); if (success) toast.success(success); } catch (error) { toast.error(error.response?.data?.message || 'Could not save Quest 9.'); } finally { setSaving(false); } };
   const persistEconomics = async (progress, transaction, success) => { setSaving(true); try { const data = await saveEconomicsProgress(progress, transaction); setState(data.state); setSummary(data.summary); if (success) toast.success(success); return data.state; } catch (error) { toast.error(error.response?.data?.message || 'Could not sync Economics progress.'); return null; } finally { setSaving(false); } };
