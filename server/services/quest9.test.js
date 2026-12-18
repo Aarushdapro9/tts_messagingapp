@@ -9,13 +9,15 @@ test('Quest 9 generates concrete daily quests for the complete preparation windo
   assert.equal(dates.has('2027-02-04'), true);
   assert.equal(state.subjects.length, 11);
   assert.equal(state.exams.length, 18);
-  assert.equal(state.planVersion, 5);
+  assert.equal(state.planVersion, 6);
   assert.deepEqual(state.habits, {});
   assert.deepEqual(state.rewards, []);
   assert.ok(state.quests.every((quest) => quest.instructions.length && quest.subtasks.length && quest.xp > 0));
   assert.doesNotThrow(() => validateQuestState(state));
   const holidayMinutes = state.quests.filter((quest) => quest.date === '2026-12-14' && !quest.fixed).reduce((total, quest) => total + quest.duration, 0);
   assert.equal(holidayMinutes, 345);
+  const mathsFamilyBlocks = state.quests.filter((quest) => quest.date === '2026-12-14' && quest.studyGroup === 'Mathematics & Further Mathematics' && !quest.fixed);
+  assert.equal(mathsFamilyBlocks.length <= 1, true);
 });
 
 test('Quest 9 keeps weekend academic tasks after 6pm and protects daily Anki', () => {

@@ -222,7 +222,7 @@ function ArcadeQuiz({ session, question, paper, index, answers, score, streak, o
   </section>;
 }
 
-export default function EconomicsPractice({ state, persist, initialMode = 'random', initialTopic = 'All topics' }) {
+export default function EconomicsPractice({ state, persist, persistEconomics, initialMode = 'random', initialTopic = 'All topics' }) {
   const launchParams = new URLSearchParams(window.location.search);
   const launchMode = launchParams.get('mode') || initialMode;
   const launchTopic = launchParams.get('topic') || initialTopic;
@@ -262,7 +262,7 @@ export default function EconomicsPractice({ state, persist, initialMode = 'rando
   const begin = () => {
     let pool = topic === 'All topics' ? questions : questions.filter((question) => question.topic === topic);
     if (mode === 'paper') pool = questions.filter((question) => question.paperId === paperId);
-    if (mode === 'mistakes') { const missed = new Set(progress.attempts.filter((attempt) => !attempt.correct).map((attempt) => attempt.questionId)); pool = questions.filter((question) => missed.has(question.id)); }
+    if (mode === 'mistakes') { const missed = new Set(progress.attempts.filter((attempt) => !attempt.correct).map((attempt) => attempt.questionSignature || attempt.questionId)); pool = questions.filter((question) => missed.has(question.signature) || missed.has(question.id)); }
     if (mode === 'weakness') { const totals = {}; progress.attempts.forEach((attempt) => { const question = questionMap.get(attempt.questionId); if (!question) return; const item = totals[question.topic] || { correct: 0, count: 0 }; item.count += 1; item.correct += attempt.correct ? 1 : 0; totals[question.topic] = item; }); const weakest = Object.entries(totals).sort(([, a], [, b]) => a.correct / a.count - b.correct / b.count)[0]?.[0]; if (weakest) pool = questions.filter((question) => question.topic === weakest); }
     if (mode === 'random' || mode === 'topic' || mode === 'weakness' || mode === 'arcade') pool = shuffle(pool).slice(0, Math.max(1, Math.min(30, Number(count) || 10)));
     if (mode === 'daily') pool = shuffle(pool).slice(0, 5);
@@ -284,10 +284,12 @@ export default function EconomicsPractice({ state, persist, initialMode = 'rando
     setNotice(timed && pool.length < 30 ? `Only ${pool.length} validated questions are available; add more papers for a full 30-question exam.` : '');
   };
   const answer = (choice) => { if (!activeQuestion || submitted || (session?.mode === 'arcade' && answers[activeQuestion.id])) return; setAnswers((current) => ({ ...current, [activeQuestion.id]: choice })); };
-  const finish = () => { if (!session) return; if (session.resultSaved) { setSession(null); setSubmitted(false); return; } const completedAt = Date.now(); const records = session.ids.map((id) => ({ questionId: id, selected: answers[id] || null, correct: answers[id] === questionMap.get(id)?.answer, skipped: !answers[id], topic: questionMap.get(id)?.topic, mode: session.mode, completedAt: new Date(completedAt).toISOString(), elapsedMs: Math.round((completedAt - startedAt) / Math.max(1, session.ids.length)) })); const correct = records.filter((record) => record.correct).length; const xp = correct * 5 + (session.mode === 'paper' || session.mode === 'exam' ? 25 : 0); const summary = { id: session.id, mode: session.mode, date: new Date(completedAt).toISOString(), total: records.length, correct, score: Math.round(correct / records.length * 100), durationMs: completedAt - startedAt };
+  const finish = async () => { if (!session) return; if (session.resultSaved) { setSession(null); setSubmitted(false); return; } const completedAt = Date.now(); const records = session.ids.map((id) => ({ id: `${session.id}:${id}`, questionId: id, questionSignature: questionMap.get(id)?.signature || id, selected: answers[id] || null, correct: answers[id] === questionMap.get(id)?.answer, skipped: !answers[id], topic: questionMap.get(id)?.topic, mode: session.mode, completedAt: new Date(completedAt).toISOString(), elapsedMs: Math.round((completedAt - startedAt) / Math.max(1, session.ids.length)) })); const correct = records.filter((record) => record.correct).length; const xp = correct * 5 + (session.mode === 'paper' || session.mode === 'exam' ? 25 : 0); const summary = { id: session.id, mode: session.mode, date: new Date(completedAt).toISOString(), total: records.length, correct, score: Math.round(correct / records.length * 100), durationMs: completedAt - startedAt };
     const nextProgress = { attempts: [...progress.attempts, ...records].slice(-1500), sessions: [...progress.sessions, summary].slice(-100), dailyChallenges: { ...progress.dailyChallenges, [today()]: (progress.dailyChallenges?.[today()] || 0) + records.length } };
     const transaction = { id: `economics:${session.id}`, amount: xp, createdAt: summary.date, note: `${summary.title || session.title}: ${correct}/${records.length}` };
-    persist({ ...state, economicsPractice: nextProgress, xpTransactions: [...state.xpTransactions.filter((item) => item.id !== transaction.id), transaction] }, `Economics session saved: ${correct}/${records.length}, +${xp} XP.`); setSession({ ...session, resultSaved: true }); setSubmitted(true); localStorage.removeItem(DRAFT_KEY);
+    const saved = persistEconomics ? await persistEconomics(nextProgress, transaction, `Economics session synced: ${correct}/${records.length}, +${xp} XP.`) : await persist({ ...state, economicsPractice: nextProgress, xpTransactions: [...state.xpTransactions.filter((item) => item.id !== transaction.id), transaction] }, `Economics session saved: ${correct}/${records.length}, +${xp} XP.`);
+    if (!saved && persistEconomics) return;
+    setSession({ ...session, resultSaved: true }); setSubmitted(true); localStorage.removeItem(DRAFT_KEY);
   };
   const openSource = () => { const paper = papers.find((item) => item.id === activeQuestion?.paperId); if (!paper?.questionPdf) return; const url = URL.createObjectURL(paper.questionPdf); fileUrls.current.push(url); window.open(`${url}#page=${activeQuestion.sourcePage}`, '_blank', 'noopener,noreferrer'); };
   const importPair = async (paperFile, schemeFile, metadata) => {

@@ -21,9 +21,53 @@ async function downloadAuthorisedPdf(url) {
 
 function ownerQuestState(database) {
   if (!database.quest9) database.quest9 = generateQuestState();
-  else if ((database.quest9.planVersion || 1) < 5) database.quest9 = regenerateFutureQuestPlan(database.quest9, { holidayStart: '2026-12-13', intensity: 'intensive' });
+  else if ((database.quest9.planVersion || 1) < 6) database.quest9 = regenerateFutureQuestPlan(database.quest9, { holidayStart: '2026-12-13', intensity: 'intensive' });
   return database.quest9;
 }
+
+const economicsProgress = (value = {}) => ({
+  attempts: Array.isArray(value.attempts) ? value.attempts : [],
+  sessions: Array.isArray(value.sessions) ? value.sessions : [],
+  dailyChallenges: value.dailyChallenges && typeof value.dailyChallenges === 'object' ? value.dailyChallenges : {},
+});
+
+function mergeByIdentity(existing, incoming, prefix) {
+  const items = new Map();
+  [...existing, ...incoming].forEach((item) => {
+    if (!item || typeof item !== 'object') return;
+    const key = item.id || `${prefix}:${item.questionSignature || item.questionId || ''}:${item.completedAt || item.date || ''}:${item.selected || ''}`;
+    if (!items.has(key)) items.set(key, { ...item, id: item.id || key });
+  });
+  return [...items.values()].sort((a, b) => String(a.completedAt || a.date || '').localeCompare(String(b.completedAt || b.date || '')));
+}
+
+// Economics PDFs remain local to each device, but answers and performance are
+// owner data. Merge, rather than replace, prevents one device erasing another
+// device's completed attempts.
+export const saveEconomicsProgress = async (req, res) => {
+  try {
+    const state = await updateDatabase((database) => {
+      const current = ownerQuestState(database);
+      const existing = economicsProgress(current.economicsPractice);
+      const incoming = economicsProgress(req.body.progress);
+      const attempts = mergeByIdentity(existing.attempts, incoming.attempts, 'attempt').slice(-3000);
+      const sessions = mergeByIdentity(existing.sessions, incoming.sessions, 'session').slice(-250);
+      const dailyChallenges = attempts.reduce((totals, attempt) => {
+        const date = String(attempt.completedAt || attempt.date || '').slice(0, 10);
+        if (date) totals[date] = (totals[date] || 0) + 1;
+        return totals;
+      }, {});
+      current.economicsPractice = { attempts, sessions, dailyChallenges };
+      const transaction = req.body.transaction;
+      if (transaction?.id && Number.isFinite(Number(transaction.amount))) {
+        current.xpTransactions = mergeByIdentity(current.xpTransactions || [], [transaction], 'xp').slice(-3000);
+      }
+      current.updatedAt = new Date().toISOString();
+      return current;
+    });
+    return res.json({ state, summary: calculateQuest9Summary(state) });
+  } catch (error) { return res.status(400).json({ message: error.message || 'Unable to sync Economics progress.' }); }
+};
 
 export const getQuest9 = async (req, res) => {
   try {

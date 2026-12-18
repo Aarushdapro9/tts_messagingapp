@@ -97,28 +97,56 @@ function availableSlots(date, isHoliday, intensity) {
 
 function minutesBetween(start, end) { const [h1, m1] = start.split(':').map(Number); const [h2, m2] = end.split(':').map(Number); return h2 * 60 + m2 - h1 * 60 - m1; }
 
-export function generateQuestState(customSettings = {}) {
+const mathsFamily = new Set(['Mathematics', 'Further Mathematics']);
+const studyGroupFor = (subject) => mathsFamily.has(subject) ? 'Mathematics & Further Mathematics' : subject;
+
+function selectBalancedTopic(topics, evidence, date, plannedMinutes, groupsUsedToday) {
+  const groups = [...new Set(topics.map((topic) => studyGroupFor(topic.subject)))];
+  const lowestPlanned = Math.min(...groups.map((group) => plannedMinutes.get(group) || 0));
+  const nextExam = QUEST_EXAMS.filter((exam) => !exam.completed && exam.date >= date).sort((a, b) => a.date.localeCompare(b.date))[0];
+  const daysUntilExam = nextExam ? Math.max(0, Math.round((parseDate(nextExam.date) - parseDate(date)) / DAY)) : null;
+  const topicEvidence = new Map((evidence.topics || []).map((topic) => [topic.id, topic]));
+  const mistakes = evidence.mistakes || [];
+  return topics.map((topic, index) => {
+    const group = studyGroupFor(topic.subject);
+    if (groupsUsedToday.has(group)) return { topic, score: -100000 - index };
+    const previous = topicEvidence.get(topic.id) || topic;
+    const mastery = previous.mastery || 'unexplored';
+    const attempts = Array.isArray(previous.practiceScores) ? previous.practiceScores.length : 0;
+    const unresolvedMistakes = mistakes.filter((item) => !item.corrected && (item.subject === topic.subject || item.topic === topic.name)).length;
+    const reviewed = previous.lastReviewed ? Math.max(0, Math.round((parseDate(date) - parseDate(previous.lastReviewed)) / DAY)) : 60;
+    const fairShare = (lowestPlanned - (plannedMinutes.get(group) || 0)) * 0.35;
+    const masteryNeed = mastery === 'unexplored' ? 34 : mastery === 'learning' ? 24 : mastery === 'review due' ? 18 : 5;
+    const evidenceNeed = attempts === 0 ? 13 : Math.max(0, 8 - attempts);
+    const recencyNeed = Math.min(14, reviewed / 3);
+    const mistakeNeed = Math.min(24, unresolvedMistakes * 8);
+    const examNeed = nextExam && (nextExam.subject === topic.subject || (mathsFamily.has(nextExam.subject) && mathsFamily.has(topic.subject))) && daysUntilExam <= 18 ? (19 - daysUntilExam) * 2 : 0;
+    return { topic, score: fairShare + masteryNeed + evidenceNeed + recencyNeed + mistakeNeed + examNeed - index * .001 };
+  }).sort((a, b) => b.score - a.score)[0].topic;
+}
+
+export function generateQuestState(customSettings = {}, planningEvidence = {}) {
   const settings = { holidayStart: '2026-12-13', holidayEnd: '2027-01-03', intensity: 'intensive', ankiMinutes: 15, weekendStart: '18:00', sound: false, theme: 'dark', priorityWeights: { exam: 5, mastery: 4, recency: 3, mistakes: 3 }, ...customSettings };
   settings.ankiMinutes = Math.max(5, Math.min(30, Number(settings.ankiMinutes) || 15));
   settings.weekendStart = '18:00';
   const topics = QUEST_SUBJECTS.flatMap(([subject, items]) => items.map((name, index) => ({ id: `${subject}-${index}`.replace(/[^a-z0-9]+/gi, '-').toLowerCase(), subject, name, mastery: 'unexplored', lastReviewed: null, nextReview: null, practiceScores: [], weaknesses: [] })));
-  const quests = []; const schedule = [];
-  let cursor = 0;
+  const quests = []; const schedule = []; const plannedMinutes = new Map();
   for (let date = '2026-11-30'; date <= '2027-02-04'; date = addDays(date, 1)) {
     const holiday = date >= settings.holidayStart && date <= settings.holidayEnd;
     schedule.push(...blocksFor(date, holiday, settings.ankiMinutes));
     const slots = availableSlots(date, holiday, settings.intensity);
     const count = date >= '2027-01-19' ? Math.min(2, slots.length) : slots.length;
+    const groupsUsedToday = new Set();
     for (let index = 0; index < count; index += 1) {
-      const upcomingExam = QUEST_EXAMS.find((exam) => exam.date >= date && !exam.completed);
-      const topic = date >= '2027-01-04' && index === 0 && upcomingExam ? topics.filter((item) => item.subject === upcomingExam.subject)[cursor % topics.filter((item) => item.subject === upcomingExam.subject).length] : topics[(cursor + index * 7) % topics.length]; const [start, end] = slots[index]; const duration = minutesBetween(start, end);
+      const topic = selectBalancedTopic(topics, planningEvidence, date, plannedMinutes, groupsUsedToday); const [start, end] = slots[index]; const duration = minutesBetween(start, end);
       const instructions = focusFor(topic.subject, topic.name, duration);
-      quests.push({ id: `quest-${date}-${index}`, date, start, end, duration, subject: topic.subject, topicId: topic.id, topic: topic.name, title: `${topic.name} training`, difficulty: duration >= 60 ? 'Focused' : 'Light', priority: 3, instructions, subtasks: instructions.map((text, subtaskIndex) => ({ id: `quest-${date}-${index}-step-${subtaskIndex}`, text, completed: false })), technique: 'Active recall → exam practice → mark and correct', xp: Math.min(90, duration), resources: [], notes: '', completed: false, skipped: false, fixed: false });
+      const studyGroup = studyGroupFor(topic.subject);
+      quests.push({ id: `quest-${date}-${index}`, date, start, end, duration, subject: topic.subject, studyGroup, topicId: topic.id, topic: topic.name, title: `${studyGroup === 'Mathematics & Further Mathematics' ? `${studyGroup}: ` : ''}${topic.name} training`, difficulty: duration >= 60 ? 'Focused' : 'Light', priority: 3, instructions, subtasks: instructions.map((text, subtaskIndex) => ({ id: `quest-${date}-${index}-step-${subtaskIndex}`, text, completed: false })), technique: 'Active recall → exam practice → mark and correct', xp: Math.min(90, duration), resources: [], notes: '', completed: false, skipped: false, fixed: false });
+      groupsUsedToday.add(studyGroup); plannedMinutes.set(studyGroup, (plannedMinutes.get(studyGroup) || 0) + duration);
     }
     quests.push({ id: `anki-${date}`, date, start: '22:00', end: timeAfterMinutes('22:00', settings.ankiMinutes), duration: settings.ankiMinutes, subject: 'Daily system', topic: 'Biology, Chemistry, Physics and Economics Anki', title: 'Protected daily Anki', difficulty: 'Daily', priority: 5, instructions: ['Complete due cards in Biology, Chemistry, Physics and Economics.', 'Flag difficult cards for tomorrow’s review.'], subtasks: [{ id: `anki-${date}-1`, text: 'Complete due cards', completed: false }, { id: `anki-${date}-2`, text: 'Flag difficult cards', completed: false }], technique: 'Spaced repetition', xp: 40, resources: [], notes: '', completed: false, skipped: false, fixed: true });
-    cursor += 3;
   }
-  return { version: 1, planVersion: 5, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), settings: { ...settings, notifications: false, dashboardAccent: 'violet' }, subjects: QUEST_SUBJECTS.map(([name]) => ({ name, currentGrade: '', targetGrade: '9', color: '' })), topics, exams: QUEST_EXAMS, quests, schedule, sessions: [], xpTransactions: [], achievements: [], mistakes: [], resources: [], pastPapers: [], goals: [], weeklyReviews: [], habits: {}, rewards: [], economicsPractice: { attempts: [], sessions: [], dailyChallenges: {} } };
+  return { version: 1, planVersion: 6, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), settings: { ...settings, notifications: false, dashboardAccent: 'violet' }, subjects: QUEST_SUBJECTS.map(([name]) => ({ name, currentGrade: '', targetGrade: '9', color: '' })), topics, exams: QUEST_EXAMS, quests, schedule, sessions: [], xpTransactions: [], achievements: [], mistakes: [], resources: [], pastPapers: [], goals: [], weeklyReviews: [], habits: {}, rewards: [], economicsPractice: { attempts: [], sessions: [], dailyChallenges: {} } };
 }
 
 export function calculateQuest9Summary(state, now = new Date()) {
@@ -161,7 +189,7 @@ export function validateQuestState(state) {
 // Rebuilds only unfinished future work. Completed work, user notes, mastery,
 // mistakes and all recorded evidence stay exactly as they are.
 export function regenerateFutureQuestPlan(state, settingsPatch = {}, today = isoDate(new Date())) {
-  const generated = generateQuestState({ ...state.settings, ...settingsPatch });
+  const generated = generateQuestState({ ...state.settings, ...settingsPatch }, state);
   const oldById = new Map(state.quests.map((quest) => [quest.id, quest]));
   const generatedIds = new Set(generated.quests.map((quest) => quest.id));
   generated.quests = generated.quests.map((quest) => {
@@ -173,7 +201,7 @@ export function regenerateFutureQuestPlan(state, settingsPatch = {}, today = iso
   }
   return {
     ...generated,
-    planVersion: 5,
+    planVersion: 6,
     settings: { ...generated.settings, ...state.settings, ...settingsPatch },
     subjects: state.subjects,
     topics: state.topics,
