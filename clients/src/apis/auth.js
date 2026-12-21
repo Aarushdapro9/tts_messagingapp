@@ -25,6 +25,9 @@ export const validUser = async () => {
     });
     return data;
   } catch (error) {
+    // A token minted by another environment (or an expired token) must not
+    // keep causing every local page load to retry authentication.
+    localStorage.removeItem('userToken');
     console.log('error in valid user api');
   }
 };

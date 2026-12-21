@@ -12,6 +12,7 @@ test('Quest 9 generates concrete daily quests for the complete preparation windo
   assert.equal(state.planVersion, 6);
   assert.deepEqual(state.habits, {});
   assert.deepEqual(state.rewards, []);
+  assert.deepEqual(state.scienceProgress.attempts, []);
   assert.ok(state.quests.every((quest) => quest.instructions.length && quest.subtasks.length && quest.xp > 0));
   assert.doesNotThrow(() => validateQuestState(state));
   const holidayMinutes = state.quests.filter((quest) => quest.date === '2026-12-14' && !quest.fixed).reduce((total, quest) => total + quest.duration, 0);
@@ -68,5 +69,13 @@ test('Quest 9 keeps Economics MCQ progress when a study plan is regenerated', ()
   };
   const regenerated = regenerateFutureQuestPlan(state, { intensity: 'recovery' }, '2026-12-16');
   assert.deepEqual(regenerated.economicsPractice, state.economicsPractice);
+  assert.doesNotThrow(() => validateQuestState(regenerated));
+});
+
+test('Quest 9 keeps Science Revision progress when a study plan is regenerated', () => {
+  const state = generateQuestState();
+  state.scienceProgress = { version: 1, flashcards: { 'card-bio-life-cells-1': { repetitions: 1 } }, attempts: [{ id: 'science-attempt-1' }], sessions: [{ id: 'science-session-1' }], topicEvidence: {}, dailyChallenges: {} };
+  const regenerated = regenerateFutureQuestPlan(state, { intensity: 'recovery' }, '2026-12-16');
+  assert.deepEqual(regenerated.scienceProgress, state.scienceProgress);
   assert.doesNotThrow(() => validateQuestState(regenerated));
 });

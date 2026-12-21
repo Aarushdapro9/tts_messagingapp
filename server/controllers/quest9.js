@@ -1,5 +1,6 @@
 import { getDatabase, updateDatabase } from '../storage/store.js';
 import { calculateQuest9Summary, completeQuest, generateQuestState, regenerateFutureQuestPlan, validateQuestState } from '../services/quest9.js';
+import { CALCULATION_TEMPLATES, SCIENCE_CONTENT, defaultScienceProgress, mergeScienceProgress, smartSciencePlan, validateScienceContent } from '../services/scienceRevision.js';
 
 const STARTER_PAPER = {
   year: '2024', session: 'May/June', variant: '11', topic: 'Uncategorised',
@@ -22,6 +23,7 @@ async function downloadAuthorisedPdf(url) {
 function ownerQuestState(database) {
   if (!database.quest9) database.quest9 = generateQuestState();
   else if ((database.quest9.planVersion || 1) < 6) database.quest9 = regenerateFutureQuestPlan(database.quest9, { holidayStart: '2026-12-13', intensity: 'intensive' });
+  if (!database.quest9.scienceProgress) database.quest9.scienceProgress = defaultScienceProgress();
   return database.quest9;
 }
 
@@ -80,6 +82,61 @@ export const resetEconomicsProgress = async (req, res) => {
     });
     return res.json({ state, summary: calculateQuest9Summary(state) });
   } catch (error) { return res.status(400).json({ message: error.message || 'Unable to reset Economics progress.' }); }
+};
+
+// The content is original structured revision data. Source PDFs never enter
+// this response, database or client bundle and ownership is enforced here.
+export const getScienceContent = async (req, res) => {
+  try {
+    validateScienceContent();
+    res.set('Cache-Control', 'private, max-age=3600');
+    return res.json({ content: SCIENCE_CONTENT });
+  } catch (error) { return res.status(500).json({ message: error.message || 'Unable to load Science Revision Centre.' }); }
+};
+
+export const getScienceCalculation = async (req, res) => {
+  try {
+    const template = CALCULATION_TEMPLATES.find((item) => item.id === req.params.templateId);
+    if (!template) return res.status(404).json({ message: 'Calculation template not found.' });
+    const seed = Math.max(1, Math.min(10_000, Number(req.query.seed) || Math.floor(Date.now() / 1000)));
+    const { generate, ...metadata } = template;
+    return res.json({ calculation: { ...metadata, ...generate(seed), seed } });
+  } catch (error) { return res.status(400).json({ message: error.message || 'Unable to make this calculation drill.' }); }
+};
+
+export const getSmartSciencePlan = async (req, res) => {
+  try {
+    const database = await getDatabase(); const state = ownerQuestState(database);
+    const minutes = Math.max(15, Math.min(60, Number(req.query.minutes) || 30)); const award = req.query.award === 'triple' ? 'triple' : 'double';
+    return res.json({ plan: smartSciencePlan(state.scienceProgress, minutes, award) });
+  } catch (error) { return res.status(500).json({ message: error.message || 'Unable to create a Smart Revision plan.' }); }
+};
+
+export const saveScienceProgress = async (req, res) => {
+  try {
+    const state = await updateDatabase((database) => {
+      const current = ownerQuestState(database);
+      current.scienceProgress = mergeScienceProgress(current.scienceProgress, req.body.progress);
+      // Science readiness is evidence-based, not XP-based. Never accept a
+      // client-supplied score transaction here: it would be forgeable and could
+      // make repeated sync requests alter unrelated Quest 9 progress.
+      current.updatedAt = new Date().toISOString();
+      return current;
+    });
+    return res.json({ state, summary: calculateQuest9Summary(state) });
+  } catch (error) { return res.status(400).json({ message: error.message || 'Unable to sync Science Revision progress.' }); }
+};
+
+export const resetScienceProgress = async (req, res) => {
+  try {
+    const state = await updateDatabase((database) => {
+      const current = ownerQuestState(database);
+      current.scienceProgress = defaultScienceProgress();
+      current.updatedAt = new Date().toISOString();
+      return current;
+    });
+    return res.json({ state, summary: calculateQuest9Summary(state) });
+  } catch (error) { return res.status(400).json({ message: error.message || 'Unable to reset Science Revision progress.' }); }
 };
 
 export const getQuest9 = async (req, res) => {
