@@ -1,4 +1,4 @@
-:root { --q-bg: #0e1321; --q-panel: #171e31; --q-panel-soft: #202941; --q-line: #35415c; --q-text: #f4f6fb; --q-muted: #a9b3c8; --q-purple: #a78bfa; --q-emerald: #43c99c; --q-danger: #f4778d; }
+:root { --q-bg: #141519; --q-panel: #1e2026; --q-panel-soft: #272a32; --q-line: #383b45; --q-text: #f4f5f7; --q-muted: #a8acb7; --q-purple: #5d8eff; --q-emerald: #35c890; --q-danger: #ef6464; }
 .quest9-app { min-height: 100dvh; display: grid; grid-template-columns: 250px minmax(0, 1fr); color: var(--q-text); background: radial-gradient(circle at 85% -5%, #2c2350 0, transparent 30%), var(--q-bg); font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
 .quest9-loading { min-height: 100dvh; display: grid; place-items: center; color: #fff; background: var(--q-bg); font: 600 18px Inter, sans-serif; }
 .quest9-sidebar { position: sticky; top: 0; height: 100dvh; padding: 24px 16px; border-right: 1px solid #2b3651; background: rgba(10, 14, 26, .82); display: flex; flex-direction: column; gap: 22px; backdrop-filter: blur(16px); }

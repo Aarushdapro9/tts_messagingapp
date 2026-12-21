@@ -8,6 +8,7 @@ import messageRoutes from './routes/message.js';
 import adminRoutes from './routes/admin.js';
 import gameRoutes from './routes/game.js';
 import quest9Routes from './routes/quest9.js';
+import studyRoutes from './routes/study.js';
 import * as Server from 'socket.io';
 import { initializeStore } from './storage/store.js';
 import { setRealtimeServer } from './services/realtime.js';
@@ -33,6 +34,7 @@ app.use('/api/message', messageRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/games', gameRoutes);
 app.use('/api/quest9', quest9Routes);
+app.use('/api/study', studyRoutes);
 await initializeStore();
 const server = app.listen(PORT, () => {
   console.log(`Server Listening at PORT - ${PORT}`);

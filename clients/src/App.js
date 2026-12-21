@@ -6,6 +6,7 @@ import Start from './components/Start';
 import Admin from './pages/Admin';
 import PublicGames from './pages/PublicGames';
 import Quest9 from './pages/Quest9';
+import StudyPlatform from './pages/StudyPlatform';
 
 function App() {
   return (
@@ -18,6 +19,15 @@ function App() {
           <Route exact path="/admin" element={<Admin />} />
           <Route exact path="/games" element={<PublicGames />} />
           <Route exact path="/quest-9" element={<Quest9 />} />
+          <Route exact path="/study" element={<StudyPlatform />} />
+          <Route exact path="/study/login" element={<StudyPlatform />} />
+          <Route exact path="/study/register" element={<StudyPlatform />} />
+          <Route exact path="/study/pending" element={<StudyPlatform />} />
+          <Route exact path="/study/setup" element={<StudyPlatform />} />
+          <Route exact path="/study/dashboard" element={<StudyPlatform />} />
+          <Route exact path="/study/timetable" element={<StudyPlatform />} />
+          <Route exact path="/study/subjects" element={<StudyPlatform />} />
+          <Route exact path="/study/analytics" element={<StudyPlatform />} />
           <Route exact path="/" element={<Start />} />
         </Routes>
       </Router>
