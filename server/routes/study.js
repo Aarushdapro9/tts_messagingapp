@@ -1,9 +1,29 @@
 import express from 'express';
-import { Auth, Owner } from '../middleware/user.js';
-import { addStudyCommitment, cancelStudyOccurrence, deleteStudyCommitment, getStudyStatus, getStudyWorkspace, listStudyStudents, regenerateStudyTimetable, requestStudyAccess, reviewStudyStudent, saveStudyWorkspace, setStudyRegistration, submitStudyFeedback, updateStudyCommitment } from '../controllers/study.js';
+import { Auth } from '../middleware/user.js';
+import { StudyOwner, StudyRole } from '../middleware/studyAccess.js';
+import {
+  addStudyCommitment,
+  cancelStudyOccurrence,
+  deleteStudyCommitment,
+  getStudyAdminOverview,
+  getStudyPublic,
+  getStudyStatus,
+  getStudyWorkspace,
+  grantStudyTestPlan,
+  listStudyStudents,
+  regenerateStudyTimetable,
+  requestStudyAccess,
+  reviewStudyStudent,
+  saveStudyWorkspace,
+  setStudyRegistration,
+  submitStudyFeedback,
+  updateStudyAdminSettings,
+  updateStudyCommitment,
+} from '../controllers/study.js';
 
 const router = express.Router();
 
+router.get('/public', getStudyPublic);
 router.get('/status', Auth, getStudyStatus);
 router.post('/applications', Auth, requestStudyAccess);
 router.get('/workspace', Auth, getStudyWorkspace);
@@ -11,12 +31,34 @@ router.put('/workspace', Auth, saveStudyWorkspace);
 router.post('/commitments', Auth, addStudyCommitment);
 router.put('/commitments/:commitmentId', Auth, updateStudyCommitment);
 router.delete('/commitments/:commitmentId', Auth, deleteStudyCommitment);
-router.post('/commitments/:commitmentId/cancel-occurrence', Auth, cancelStudyOccurrence);
+router.post(
+  '/commitments/:commitmentId/cancel-occurrence',
+  Auth,
+  cancelStudyOccurrence
+);
 router.post('/regenerate', Auth, regenerateStudyTimetable);
 router.post('/feedback', Auth, submitStudyFeedback);
 
-router.get('/admin/students', Auth, Owner, listStudyStudents);
-router.patch('/admin/students/:userId', Auth, Owner, reviewStudyStudent);
-router.put('/admin/registration', Auth, Owner, setStudyRegistration);
+router.get(
+  '/admin/students',
+  Auth,
+  StudyRole('owner', 'administrator', 'support_moderator'),
+  listStudyStudents
+);
+router.get(
+  '/admin/overview',
+  Auth,
+  StudyRole('owner', 'administrator', 'content_manager', 'support_moderator'),
+  getStudyAdminOverview
+);
+router.patch(
+  '/admin/students/:userId',
+  Auth,
+  StudyRole('owner', 'administrator'),
+  reviewStudyStudent
+);
+router.put('/admin/registration', Auth, StudyOwner, setStudyRegistration);
+router.put('/admin/settings', Auth, StudyOwner, updateStudyAdminSettings);
+router.post('/admin/test-plan', Auth, StudyOwner, grantStudyTestPlan);
 
 export default router;

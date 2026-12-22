@@ -6,12 +6,13 @@
   "type": "module",
   "scripts": {
     "test": "node --test games/*.test.js services/*.test.js",
-    "start": "nodemon index.js"
+    "start": "node index.js",
+    "dev": "nodemon index.js"
   },
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@vercel/blob": "^2.8.1",
+    "@vercel/blob": "^3.0.1",
     "bcryptjs": "^2.4.3",
     "body-parser": "^1.20.1",
     "chess.js": "^1.4.0",
@@ -23,8 +24,10 @@
     "jsonwebtoken": "^9.0.0",
     "jwt-check-expiration": "^1.0.5",
     "jwt-decode": "^3.1.2",
-    "mongoose": "^6.8.2",
-    "nodemon": "^3.0.1",
+    "mongoose": "^9.13.6",
     "socket.io": "^4.6.1"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14"
   }
 }

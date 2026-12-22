@@ -18,6 +18,10 @@ const allowedOrigins = [
   process.env.BASE_URL,
   'http://localhost:3000',
   'http://localhost:3001',
+  // Browsers treat 127.0.0.1 and localhost as distinct origins. Supporting
+  // both keeps local QA reliable without widening the production allowlist.
+  'http://127.0.0.1:3000',
+  'http://127.0.0.1:3001',
 ].filter(Boolean);
 const corsConfig = {
   origin: allowedOrigins,

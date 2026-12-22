@@ -1,19 +1,81 @@
 import { getDatabase, updateDatabase } from '../storage/store.js';
 import { randomUUID } from 'crypto';
 import { isOwnerEmail } from '../middleware/user.js';
-import { AW4_MOCK_CURRICULUM, commitmentConflicts, createStudyPlatform, defaultStudentState, generateStudentPlan, membershipFor, publicMembership, requestStudyMembership, sanitiseStudentState, studyPlatform, validateCommitment } from '../services/studyPlatform.js';
+import {
+  AW4_MOCK_CURRICULUM,
+  DEFAULT_STUDY_PLANS,
+  STUDY_ADMIN_ROLES,
+  commitmentConflicts,
+  defaultStudentState,
+  entitlementFor,
+  generateStudentPlan,
+  membershipFor,
+  membershipIsActive,
+  publicMembership,
+  requestStudyMembership,
+  sanitiseStudentState,
+  studyPlatform,
+  validateCommitment,
+} from '../services/studyPlatform.js';
 
-const allowedReviewStates = new Set(['approved', 'rejected', 'suspended', 'revoked']);
-const betaCapacity = (value) => Math.max(1, Math.min(50, Number.parseInt(value, 10) || 5));
+const allowedReviewStates = new Set([
+  'approved',
+  'rejected',
+  'suspended',
+  'revoked',
+]);
+// Quest 9 is intentionally operating as a small private beta. Keep the
+// server-side limit authoritative rather than trusting the owner UI alone.
+const betaCapacity = (value) =>
+  Math.max(5, Math.min(10, Number.parseInt(value, 10) || 5));
+const allowedPlanIds = new Set(Object.keys(DEFAULT_STUDY_PLANS));
+const allowedBillingModes = new Set(['test_disabled', 'test']);
+const approvedMemberCount = (platform) =>
+  platform.memberships.filter((membership) => membershipIsActive(membership))
+    .length;
+
+function publicPlans(platform) {
+  return Object.values(platform.plans || {}).map(
+    ({
+      id,
+      name,
+      price,
+      currency = 'SGD',
+      interval,
+      description,
+      enabled,
+      features,
+    }) => ({
+      id,
+      name,
+      price,
+      currency,
+      interval,
+      description,
+      enabled,
+      features,
+    })
+  );
+}
 
 function membershipOrThrow(platform, userId, email = '') {
   // The owner keeps a separate Study Platform state too, so the approval panel
   // remains reachable without changing the existing owner/admin workspace.
   if (isOwnerEmail(email)) return null;
+  if (platform.settings?.maintenanceMode) {
+    const error = new Error(
+      'The Study Platform is temporarily in maintenance mode.'
+    );
+    error.status = 503;
+    throw error;
+  }
   const membership = membershipFor(platform, userId);
-  if (!membership) throw new Error('Request access to the Study Platform first.');
-  if (membership.status !== 'approved') {
-    const error = new Error(`Study Platform access is ${membership.status}.`);
+  if (!membership)
+    throw new Error('Request access to the Study Platform first.');
+  if (!membershipIsActive(membership)) {
+    const status =
+      membership.status === 'approved' ? 'expired' : membership.status;
+    const error = new Error(`Study Platform access is ${status}.`);
     error.status = 403;
     throw error;
   }
@@ -31,10 +93,38 @@ function safeStudentSummary(database, membership) {
     requestedAt: membership.requestedAt,
     reviewedAt: membership.reviewedAt || null,
     studyMinutes: Number(state?.progress?.studyMinutes || 0),
-    commitments: Array.isArray(state?.commitments) ? state.commitments.length : 0,
-    tasksCompleted: Array.isArray(state?.tasks) ? state.tasks.filter((task) => task.completed).length : 0,
+    commitments: Array.isArray(state?.commitments)
+      ? state.commitments.length
+      : 0,
+    tasksCompleted: Array.isArray(state?.tasks)
+      ? state.tasks.filter((task) => task.completed).length
+      : 0,
+    planId: membership.planId || 'free',
+    role: membership.role || 'student',
+    complimentary: Boolean(membership.complimentary),
+    expiresAt: membership.expiresAt || null,
   };
 }
+
+export const getStudyPublic = async (_req, res) => {
+  try {
+    const database = await getDatabase();
+    const platform = studyPlatform(database);
+    return res.json({
+      registrationOpen: platform.registrationOpen !== false,
+      betaCapacity: betaCapacity(platform.betaCapacity),
+      approvedCount: approvedMemberCount(platform),
+      plans: publicPlans(platform).filter((plan) => plan.enabled),
+      announcement: platform.settings.announcement || '',
+      billingMode:
+        platform.settings.billingMode === 'test' ? 'test' : 'disabled',
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Unable to load Study Platform information.',
+    });
+  }
+};
 
 export const getStudyStatus = async (req, res) => {
   try {
@@ -44,21 +134,47 @@ export const getStudyStatus = async (req, res) => {
       owner: isOwnerEmail(req.rootUser.email),
       registrationOpen: platform.registrationOpen !== false,
       betaCapacity: betaCapacity(platform.betaCapacity),
-      approvedCount: platform.memberships.filter((item) => item.status === 'approved').length,
-      membership: isOwnerEmail(req.rootUser.email) ? { status: 'approved', owner: true } : publicMembership(membershipFor(platform, req.rootUserId)),
+      approvedCount: approvedMemberCount(platform),
+      membership: isOwnerEmail(req.rootUser.email)
+        ? {
+            status: 'approved',
+            owner: true,
+            planId: 'owner',
+            role: 'owner',
+            features: entitlementFor(platform, null, true),
+          }
+        : publicMembership(membershipFor(platform, req.rootUserId), platform),
+      plans: publicPlans(platform),
+      announcement: platform.settings.announcement || '',
+      billingMode: platform.settings.billingMode,
     });
-  } catch (error) { return res.status(500).json({ message: error.message || 'Unable to load Study Platform status.' }); }
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Unable to load Study Platform status.',
+    });
+  }
 };
 
 export const requestStudyAccess = async (req, res) => {
   try {
-    const membership = await updateDatabase((database) => {
+    const result = await updateDatabase((database) => {
       const platform = studyPlatform(database);
-      if (platform.registrationOpen === false && !isOwnerEmail(req.rootUser.email)) throw new Error('Study Platform applications are currently closed.');
-      return requestStudyMembership(platform, req.rootUserId);
+      if (
+        platform.registrationOpen === false &&
+        !isOwnerEmail(req.rootUser.email)
+      )
+        throw new Error('Study Platform applications are currently closed.');
+      const membership = requestStudyMembership(platform, req.rootUserId);
+      return { membership, platform };
     });
-    return res.status(201).json({ membership: publicMembership(membership) });
-  } catch (error) { return res.status(400).json({ message: error.message || 'Unable to request access.' }); }
+    return res.status(201).json({
+      membership: publicMembership(result.membership, result.platform),
+    });
+  } catch (error) {
+    return res
+      .status(400)
+      .json({ message: error.message || 'Unable to request access.' });
+  }
 };
 
 export const getStudyWorkspace = async (req, res) => {
@@ -66,9 +182,36 @@ export const getStudyWorkspace = async (req, res) => {
     const database = await getDatabase();
     const platform = studyPlatform(database);
     membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
-    const state = platform.studentStates[req.rootUserId] || defaultStudentState();
-    return res.json({ state, curriculum: platform.curriculum || AW4_MOCK_CURRICULUM, membership: publicMembership(membershipFor(platform, req.rootUserId)) });
-  } catch (error) { return res.status(error.status || 400).json({ message: error.message || 'Unable to load your workspace.' }); }
+    const state =
+      platform.studentStates[req.rootUserId] || defaultStudentState();
+    // The owner’s existing Quest 9 science evidence predates the multi-student
+    // platform. Surface it in the unified workspace without moving or exposing
+    // that legacy owner data to anyone else.
+    if (isOwnerEmail(req.rootUser.email) && database.quest9?.scienceProgress) {
+      state.scienceProgress = database.quest9.scienceProgress;
+    }
+    if (
+      isOwnerEmail(req.rootUser.email) &&
+      database.quest9?.economicsPractice
+    ) {
+      state.economicsPractice = database.quest9.economicsPractice;
+    }
+    return res.json({
+      state,
+      curriculum: platform.curriculum || AW4_MOCK_CURRICULUM,
+      membership: isOwnerEmail(req.rootUser.email)
+        ? {
+            status: 'approved',
+            role: 'owner',
+            features: entitlementFor(platform, null, true),
+          }
+        : publicMembership(membershipFor(platform, req.rootUserId), platform),
+    });
+  } catch (error) {
+    return res
+      .status(error.status || 400)
+      .json({ message: error.message || 'Unable to load your workspace.' });
+  }
 };
 
 export const saveStudyWorkspace = async (req, res) => {
@@ -78,130 +221,555 @@ export const saveStudyWorkspace = async (req, res) => {
       membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
       const next = sanitiseStudentState(req.body.state || {});
       // Only units present in the school topic list may be scheduled.
-      const subjects = new Set((platform.curriculum || AW4_MOCK_CURRICULUM).subjects.map((entry) => entry.subject));
-      next.profile.subjects = (Array.isArray(next.profile.subjects) ? next.profile.subjects : []).filter((subject) => subjects.has(subject));
+      const subjects = new Set(
+        (platform.curriculum || AW4_MOCK_CURRICULUM).subjects.map(
+          (entry) => entry.subject
+        )
+      );
+      next.profile.subjects = (
+        Array.isArray(next.profile.subjects) ? next.profile.subjects : []
+      ).filter((subject) => subjects.has(subject));
       platform.studentStates[req.rootUserId] = next;
       return next;
     });
     return res.json({ state });
-  } catch (error) { return res.status(error.status || 400).json({ message: error.message || 'Unable to save your timetable.' }); }
+  } catch (error) {
+    return res
+      .status(error.status || 400)
+      .json({ message: error.message || 'Unable to save your timetable.' });
+  }
 };
 
 export const addStudyCommitment = async (req, res) => {
   try {
     const state = await updateDatabase((database) => {
-      const platform = studyPlatform(database); membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
-      const current = platform.studentStates[req.rootUserId] || defaultStudentState();
+      const platform = studyPlatform(database);
+      membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
+      const current =
+        platform.studentStates[req.rootUserId] || defaultStudentState();
       const commitment = validateCommitment(req.body.commitment || {});
       const conflicts = commitmentConflicts(current, commitment);
-      if (conflicts.length) throw new Error(`This overlaps ${conflicts[0].with} on ${conflicts[0].date}. Change a time, buffer, or recurrence first.`);
+      if (conflicts.length)
+        throw new Error(
+          `This overlaps ${conflicts[0].with} on ${conflicts[0].date}. Change a time, buffer, or recurrence first.`
+        );
       current.commitments = [...current.commitments, commitment];
-      const plan = generateStudentPlan(current, platform.curriculum || AW4_MOCK_CURRICULUM);
-      current.tasks = plan.tasks; current.scheduleWarning = plan.warning; current.updatedAt = new Date().toISOString();
-      platform.studentStates[req.rootUserId] = sanitiseStudentState(current); return platform.studentStates[req.rootUserId];
+      const plan = generateStudentPlan(
+        current,
+        platform.curriculum || AW4_MOCK_CURRICULUM
+      );
+      current.tasks = plan.tasks;
+      current.scheduleWarning = plan.warning;
+      current.updatedAt = new Date().toISOString();
+      platform.studentStates[req.rootUserId] = sanitiseStudentState(current);
+      return platform.studentStates[req.rootUserId];
     });
     return res.status(201).json({ state });
-  } catch (error) { return res.status(error.status || 400).json({ message: error.message || 'Unable to add commitment.' }); }
+  } catch (error) {
+    return res
+      .status(error.status || 400)
+      .json({ message: error.message || 'Unable to add commitment.' });
+  }
 };
 
 export const updateStudyCommitment = async (req, res) => {
   try {
     const state = await updateDatabase((database) => {
-      const platform = studyPlatform(database); membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
-      const current = platform.studentStates[req.rootUserId] || defaultStudentState();
-      const index = current.commitments.findIndex((item) => item.id === req.params.commitmentId);
+      const platform = studyPlatform(database);
+      membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
+      const current =
+        platform.studentStates[req.rootUserId] || defaultStudentState();
+      const index = current.commitments.findIndex(
+        (item) => item.id === req.params.commitmentId
+      );
       if (index < 0) throw new Error('Commitment not found.');
-      const commitment = validateCommitment({ ...current.commitments[index], ...(req.body.commitment || {}) }, req.params.commitmentId);
-      const withoutCurrent = { ...current, commitments: current.commitments.filter((item) => item.id !== commitment.id) };
+      const commitment = validateCommitment(
+        { ...current.commitments[index], ...(req.body.commitment || {}) },
+        req.params.commitmentId
+      );
+      const withoutCurrent = {
+        ...current,
+        commitments: current.commitments.filter(
+          (item) => item.id !== commitment.id
+        ),
+      };
       const conflicts = commitmentConflicts(withoutCurrent, commitment);
-      if (conflicts.length) throw new Error(`This overlaps ${conflicts[0].with} on ${conflicts[0].date}.`);
+      if (conflicts.length)
+        throw new Error(
+          `This overlaps ${conflicts[0].with} on ${conflicts[0].date}.`
+        );
       current.commitments[index] = commitment;
-      const plan = generateStudentPlan(current, platform.curriculum || AW4_MOCK_CURRICULUM);
-      current.tasks = plan.tasks; current.scheduleWarning = plan.warning;
-      platform.studentStates[req.rootUserId] = sanitiseStudentState(current); return platform.studentStates[req.rootUserId];
+      const plan = generateStudentPlan(
+        current,
+        platform.curriculum || AW4_MOCK_CURRICULUM
+      );
+      current.tasks = plan.tasks;
+      current.scheduleWarning = plan.warning;
+      platform.studentStates[req.rootUserId] = sanitiseStudentState(current);
+      return platform.studentStates[req.rootUserId];
     });
     return res.json({ state });
-  } catch (error) { return res.status(error.status || 400).json({ message: error.message || 'Unable to update commitment.' }); }
+  } catch (error) {
+    return res
+      .status(error.status || 400)
+      .json({ message: error.message || 'Unable to update commitment.' });
+  }
 };
 
 export const deleteStudyCommitment = async (req, res) => {
   try {
     const state = await updateDatabase((database) => {
-      const platform = studyPlatform(database); membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
-      const current = platform.studentStates[req.rootUserId] || defaultStudentState();
-      current.commitments = current.commitments.filter((item) => item.id !== req.params.commitmentId);
-      current.cancelledOccurrences = current.cancelledOccurrences.filter((item) => item.commitmentId !== req.params.commitmentId);
-      const plan = generateStudentPlan(current, platform.curriculum || AW4_MOCK_CURRICULUM); current.tasks = plan.tasks; current.scheduleWarning = plan.warning;
-      platform.studentStates[req.rootUserId] = sanitiseStudentState(current); return platform.studentStates[req.rootUserId];
+      const platform = studyPlatform(database);
+      membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
+      const current =
+        platform.studentStates[req.rootUserId] || defaultStudentState();
+      current.commitments = current.commitments.filter(
+        (item) => item.id !== req.params.commitmentId
+      );
+      current.cancelledOccurrences = current.cancelledOccurrences.filter(
+        (item) => item.commitmentId !== req.params.commitmentId
+      );
+      const plan = generateStudentPlan(
+        current,
+        platform.curriculum || AW4_MOCK_CURRICULUM
+      );
+      current.tasks = plan.tasks;
+      current.scheduleWarning = plan.warning;
+      platform.studentStates[req.rootUserId] = sanitiseStudentState(current);
+      return platform.studentStates[req.rootUserId];
     });
     return res.json({ state });
-  } catch (error) { return res.status(error.status || 400).json({ message: error.message || 'Unable to delete commitment.' }); }
+  } catch (error) {
+    return res
+      .status(error.status || 400)
+      .json({ message: error.message || 'Unable to delete commitment.' });
+  }
 };
 
 export const cancelStudyOccurrence = async (req, res) => {
   try {
-    const date = String(req.body.date || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('A valid occurrence date is required.');
+    const date = String(req.body.date || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date))
+      throw new Error('A valid occurrence date is required.');
     const state = await updateDatabase((database) => {
-      const platform = studyPlatform(database); membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
-      const current = platform.studentStates[req.rootUserId] || defaultStudentState();
-      if (!current.commitments.some((item) => item.id === req.params.commitmentId)) throw new Error('Commitment not found.');
-      if (!current.cancelledOccurrences.some((item) => item.commitmentId === req.params.commitmentId && item.date === date)) current.cancelledOccurrences.push({ commitmentId: req.params.commitmentId, date });
-      const plan = generateStudentPlan(current, platform.curriculum || AW4_MOCK_CURRICULUM); current.tasks = plan.tasks; current.scheduleWarning = plan.warning;
-      platform.studentStates[req.rootUserId] = sanitiseStudentState(current); return platform.studentStates[req.rootUserId];
+      const platform = studyPlatform(database);
+      membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
+      const current =
+        platform.studentStates[req.rootUserId] || defaultStudentState();
+      if (
+        !current.commitments.some((item) => item.id === req.params.commitmentId)
+      )
+        throw new Error('Commitment not found.');
+      if (
+        !current.cancelledOccurrences.some(
+          (item) =>
+            item.commitmentId === req.params.commitmentId && item.date === date
+        )
+      )
+        current.cancelledOccurrences.push({
+          commitmentId: req.params.commitmentId,
+          date,
+        });
+      const plan = generateStudentPlan(
+        current,
+        platform.curriculum || AW4_MOCK_CURRICULUM
+      );
+      current.tasks = plan.tasks;
+      current.scheduleWarning = plan.warning;
+      platform.studentStates[req.rootUserId] = sanitiseStudentState(current);
+      return platform.studentStates[req.rootUserId];
     });
     return res.json({ state });
-  } catch (error) { return res.status(error.status || 400).json({ message: error.message || 'Unable to cancel this occurrence.' }); }
+  } catch (error) {
+    return res
+      .status(error.status || 400)
+      .json({ message: error.message || 'Unable to cancel this occurrence.' });
+  }
 };
 
 export const regenerateStudyTimetable = async (req, res) => {
   try {
     const state = await updateDatabase((database) => {
-      const platform = studyPlatform(database); membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
-      const current = platform.studentStates[req.rootUserId] || defaultStudentState();
-      const plan = generateStudentPlan(current, platform.curriculum || AW4_MOCK_CURRICULUM, req.body.from, 35);
-      current.tasks = plan.tasks; current.scheduleWarning = plan.warning; current.updatedAt = new Date().toISOString();
-      platform.studentStates[req.rootUserId] = sanitiseStudentState(current); return { ...platform.studentStates[req.rootUserId], scheduleWarning: plan.warning };
+      const platform = studyPlatform(database);
+      membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
+      const current =
+        platform.studentStates[req.rootUserId] || defaultStudentState();
+      const plan = generateStudentPlan(
+        current,
+        platform.curriculum || AW4_MOCK_CURRICULUM,
+        req.body.from,
+        35
+      );
+      current.tasks = plan.tasks;
+      current.scheduleWarning = plan.warning;
+      current.updatedAt = new Date().toISOString();
+      platform.studentStates[req.rootUserId] = sanitiseStudentState(current);
+      return {
+        ...platform.studentStates[req.rootUserId],
+        scheduleWarning: plan.warning,
+      };
     });
     return res.json({ state });
-  } catch (error) { return res.status(error.status || 400).json({ message: error.message || 'Unable to regenerate timetable.' }); }
+  } catch (error) {
+    return res
+      .status(error.status || 400)
+      .json({ message: error.message || 'Unable to regenerate timetable.' });
+  }
 };
 
 export const listStudyStudents = async (req, res) => {
   try {
-    const database = await getDatabase(); const platform = studyPlatform(database);
-    return res.json({ registrationOpen: platform.registrationOpen !== false, betaCapacity: betaCapacity(platform.betaCapacity), approvedCount: platform.memberships.filter((item) => item.status === 'approved').length, students: platform.memberships.map((membership) => safeStudentSummary(database, membership)), feedback: platform.feedback.slice(-100).reverse() });
-  } catch (error) { return res.status(500).json({ message: error.message || 'Unable to load Study Platform administration.' }); }
+    const database = await getDatabase();
+    const platform = studyPlatform(database);
+    return res.json({
+      registrationOpen: platform.registrationOpen !== false,
+      betaCapacity: betaCapacity(platform.betaCapacity),
+      approvedCount: approvedMemberCount(platform),
+      students: platform.memberships.map((membership) =>
+        safeStudentSummary(database, membership)
+      ),
+      feedback: platform.feedback.slice(-100).reverse(),
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Unable to load Study Platform administration.',
+    });
+  }
+};
+
+export const getStudyAdminOverview = async (req, res) => {
+  try {
+    const database = await getDatabase();
+    const platform = studyPlatform(database);
+    const students = platform.memberships.map((membership) =>
+      safeStudentSummary(database, membership)
+    );
+    const active = platform.memberships.filter((item) =>
+      membershipIsActive(item)
+    );
+    const paid = active.filter((item) =>
+      ['pro_monthly', 'pro_annual', 'lifetime'].includes(item.planId)
+    );
+    const actualTransactions = platform.transactions.filter(
+      (item) => item.status === 'paid' && !item.test
+    );
+    const testTransactions = platform.transactions.filter(
+      (item) => item.status === 'paid' && item.test
+    );
+    const role = req.studyRole || 'owner';
+    const overview = {
+      settings: {
+        registrationOpen: platform.registrationOpen !== false,
+        betaCapacity: betaCapacity(platform.betaCapacity),
+        ...platform.settings,
+      },
+      plans: publicPlans(platform),
+      students,
+      feedback: platform.feedback.slice(-100).reverse(),
+      audit: platform.audit.slice(-100).reverse(),
+      metrics: {
+        approvedStudents: active.length,
+        pendingStudents: platform.memberships.filter(
+          (item) => item.status === 'pending'
+        ).length,
+        activeSubscriptions: paid.length,
+        totalRevenue: actualTransactions.reduce(
+          (sum, item) => sum + Number(item.amount || 0),
+          0
+        ),
+        transactions: actualTransactions.length,
+        testTransactions: testTransactions.length,
+      },
+      role,
+    };
+    if (role === 'support_moderator')
+      return res.json({
+        role,
+        feedback: overview.feedback,
+        metrics: { pendingStudents: overview.metrics.pendingStudents },
+      });
+    if (role === 'content_manager')
+      return res.json({
+        role,
+        plans: overview.plans,
+        audit: overview.audit,
+        metrics: { approvedStudents: overview.metrics.approvedStudents },
+      });
+    return res.json(overview);
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Unable to load Study Platform administration.',
+    });
+  }
+};
+
+export const updateStudyAdminSettings = async (req, res) => {
+  try {
+    const result = await updateDatabase((database) => {
+      const platform = studyPlatform(database);
+      const input = req.body || {};
+      if (input.settings && typeof input.settings === 'object') {
+        const current = platform.settings || {};
+        const next = { ...current };
+        if (Object.hasOwn(input.settings, 'maintenanceMode'))
+          next.maintenanceMode = Boolean(input.settings.maintenanceMode);
+        if (Object.hasOwn(input.settings, 'paidRegistration'))
+          next.paidRegistration = Boolean(input.settings.paidRegistration);
+        if (Object.hasOwn(input.settings, 'announcement'))
+          next.announcement = String(input.settings.announcement || '')
+            .trim()
+            .slice(0, 600);
+        if (
+          Object.hasOwn(input.settings, 'billingMode') &&
+          allowedBillingModes.has(input.settings.billingMode)
+        )
+          next.billingMode = input.settings.billingMode;
+        if (
+          Object.hasOwn(input.settings, 'featureFlags') &&
+          input.settings.featureFlags &&
+          typeof input.settings.featureFlags === 'object'
+        )
+          next.featureFlags = { ...input.settings.featureFlags };
+        platform.settings = {
+          ...next,
+        };
+      }
+      if (input.plans && typeof input.plans === 'object')
+        for (const [id, patch] of Object.entries(input.plans)) {
+          if (!allowedPlanIds.has(id) || !patch || typeof patch !== 'object')
+            continue;
+          const base = platform.plans[id];
+          platform.plans[id] = {
+            ...base,
+            name: String(patch.name || base.name).slice(0, 60),
+            description: String(patch.description || base.description).slice(
+              0,
+              220
+            ),
+            enabled:
+              patch.enabled !== undefined
+                ? Boolean(patch.enabled)
+                : base.enabled,
+            features: { ...base.features, ...(patch.features || {}) },
+          };
+          if (id !== 'free')
+            platform.plans[id].price = Math.max(
+              0,
+              Math.min(999, Number(patch.price ?? base.price))
+            );
+        }
+      platform.audit.push({
+        at: new Date().toISOString(),
+        actorId: req.rootUserId,
+        action: 'study:owner-settings',
+      });
+      platform.audit = platform.audit.slice(-1000);
+      return { settings: platform.settings, plans: publicPlans(platform) };
+    });
+    return res.json(result);
+  } catch (error) {
+    return res.status(400).json({
+      message: error.message || 'Unable to update Study Platform settings.',
+    });
+  }
+};
+
+export const grantStudyTestPlan = async (req, res) => {
+  try {
+    const userId = String(req.body?.userId || '');
+    const planId = String(req.body?.planId || '');
+    if (!userId || !allowedPlanIds.has(planId) || planId === 'free')
+      throw new Error('Choose an approved student and a paid plan.');
+    const result = await updateDatabase((database) => {
+      const platform = studyPlatform(database);
+      if (platform.settings.billingMode !== 'test')
+        throw new Error('Enable test billing before granting a test plan.');
+      const membership = membershipFor(platform, userId);
+      if (!membership || membership.status !== 'approved')
+        throw new Error('Only approved students can receive a test plan.');
+      const plan = platform.plans[planId];
+      if (!plan?.enabled)
+        throw new Error('That plan is not currently available.');
+      const now = new Date();
+      const durationDays =
+        plan.interval === 'year' ? 365 : plan.interval === 'month' ? 30 : null;
+      membership.planId = planId;
+      membership.complimentary = false;
+      membership.expiresAt = durationDays
+        ? new Date(now.getTime() + durationDays * 86400000)
+            .toISOString()
+            .slice(0, 10)
+        : null;
+      membership.subscription = {
+        status: 'active',
+        source: 'test',
+        startedAt: now.toISOString(),
+      };
+      platform.transactions.push({
+        id: randomUUID(),
+        userId,
+        planId,
+        amount: Number(plan.price || 0),
+        currency: plan.currency || 'SGD',
+        status: 'paid',
+        test: true,
+        type: 'test_plan_grant',
+        createdAt: now.toISOString(),
+        actorId: req.rootUserId,
+      });
+      platform.transactions = platform.transactions.slice(-1000);
+      platform.audit.push({
+        at: now.toISOString(),
+        actorId: req.rootUserId,
+        action: `study:test-plan:${planId}`,
+        targetId: userId,
+      });
+      platform.audit = platform.audit.slice(-1000);
+      return {
+        membership: publicMembership(membership, platform),
+        transaction: {
+          planId,
+          status: 'paid',
+          test: true,
+        },
+      };
+    });
+    return res.json(result);
+  } catch (error) {
+    return res.status(400).json({
+      message: error.message || 'Unable to grant the test plan.',
+    });
+  }
 };
 
 export const reviewStudyStudent = async (req, res) => {
   try {
-    const status = String(req.body.status || ''); if (!allowedReviewStates.has(status)) throw new Error('Invalid access decision.');
+    const status = String(req.body.status || '');
+    if (!allowedReviewStates.has(status))
+      throw new Error('Invalid access decision.');
+    if (
+      req.studyRole !== 'owner' &&
+      (req.body.planId ||
+        req.body.role ||
+        req.body.complimentary !== undefined ||
+        req.body.expiresAt !== undefined)
+    )
+      throw new Error(
+        'Only the owner can change plans, access periods, or administrative roles.'
+      );
     const updated = await updateDatabase((database) => {
-      const platform = studyPlatform(database); const membership = membershipFor(platform, req.params.userId);
+      const platform = studyPlatform(database);
+      const membership = membershipFor(platform, req.params.userId);
       if (!membership) throw new Error('Student application not found.');
-      if (status === 'approved' && membership.status !== 'approved' && platform.memberships.filter((item) => item.status === 'approved').length >= betaCapacity(platform.betaCapacity)) throw new Error(`The private beta is full (${betaCapacity(platform.betaCapacity)} approved students).`);
-      membership.status = status; membership.reviewedAt = new Date().toISOString(); membership.reviewerId = req.rootUserId; membership.rejectionReason = String(req.body.reason || '').trim().slice(0, 240);
-      if (status === 'approved' && !platform.studentStates[membership.userId]) platform.studentStates[membership.userId] = defaultStudentState();
-      platform.audit.push({ at: membership.reviewedAt, actorId: req.rootUserId, action: `membership:${status}`, targetId: membership.userId }); platform.audit = platform.audit.slice(-1000);
+      if (
+        status === 'approved' &&
+        membership.status !== 'approved' &&
+        approvedMemberCount(platform) >= betaCapacity(platform.betaCapacity)
+      )
+        throw new Error(
+          `The private beta is full (${betaCapacity(platform.betaCapacity)} approved students).`
+        );
+      membership.status = status;
+      membership.reviewedAt = new Date().toISOString();
+      membership.reviewerId = req.rootUserId;
+      membership.rejectionReason = String(req.body.reason || '')
+        .trim()
+        .slice(0, 240);
+      if (allowedPlanIds.has(req.body.planId))
+        membership.planId = req.body.planId;
+      if (
+        STUDY_ADMIN_ROLES.includes(req.body.role) &&
+        req.body.role !== 'owner'
+      )
+        membership.role = req.body.role;
+      if (typeof req.body.complimentary === 'boolean') {
+        membership.complimentary = req.body.complimentary;
+        membership.subscription = {
+          status: req.body.complimentary
+            ? 'active'
+            : membership.subscription?.status || 'none',
+          source: req.body.complimentary
+            ? 'complimentary'
+            : membership.subscription?.source || 'manual',
+        };
+      }
+      if (
+        req.body.expiresAt === null ||
+        /^\d{4}-\d{2}-\d{2}$/.test(String(req.body.expiresAt || ''))
+      )
+        membership.expiresAt = req.body.expiresAt || null;
+      if (status === 'approved' && !platform.studentStates[membership.userId])
+        platform.studentStates[membership.userId] = defaultStudentState();
+      platform.audit.push({
+        at: membership.reviewedAt,
+        actorId: req.rootUserId,
+        action: `membership:${status}`,
+        targetId: membership.userId,
+      });
+      platform.audit = platform.audit.slice(-1000);
       return membership;
     });
-    return res.json({ membership: publicMembership(updated) });
-  } catch (error) { return res.status(400).json({ message: error.message || 'Unable to update student access.' }); }
+    const platform = studyPlatform(await getDatabase());
+    return res.json({ membership: publicMembership(updated, platform) });
+  } catch (error) {
+    return res
+      .status(400)
+      .json({ message: error.message || 'Unable to update student access.' });
+  }
 };
 
 export const setStudyRegistration = async (req, res) => {
   try {
-    const registrationOpen = Boolean(req.body.registrationOpen); const capacity = betaCapacity(req.body.betaCapacity);
-    await updateDatabase((database) => { const platform = studyPlatform(database); platform.registrationOpen = registrationOpen; platform.betaCapacity = capacity; return platform; });
+    const registrationOpen = Boolean(req.body.registrationOpen);
+    const capacity = betaCapacity(req.body.betaCapacity);
+    await updateDatabase((database) => {
+      const platform = studyPlatform(database);
+      platform.registrationOpen = registrationOpen;
+      platform.betaCapacity = capacity;
+      return platform;
+    });
     return res.json({ registrationOpen, betaCapacity: capacity });
-  } catch (error) { return res.status(400).json({ message: error.message || 'Unable to update registrations.' }); }
+  } catch (error) {
+    return res
+      .status(400)
+      .json({ message: error.message || 'Unable to update registrations.' });
+  }
 };
 
 export const submitStudyFeedback = async (req, res) => {
   try {
-    const type = ['bug', 'suggestion'].includes(req.body.type) ? req.body.type : 'suggestion'; const message = String(req.body.message || '').trim().slice(0, 2000);
-    if (message.length < 3) throw new Error('Please enter at least three characters.');
-    const feedback = await updateDatabase((database) => { const platform = studyPlatform(database); membershipOrThrow(platform, req.rootUserId, req.rootUser.email); const entry = { id: randomUUID(), userId: req.rootUserId, type, message, createdAt: new Date().toISOString() }; platform.feedback.push(entry); platform.feedback = platform.feedback.slice(-500); return entry; });
-    return res.status(201).json({ feedback: { id: feedback.id, type: feedback.type, createdAt: feedback.createdAt } });
-  } catch (error) { return res.status(error.status || 400).json({ message: error.message || 'Unable to send feedback.' }); }
+    const type = ['bug', 'suggestion'].includes(req.body.type)
+      ? req.body.type
+      : 'suggestion';
+    const message = String(req.body.message || '')
+      .trim()
+      .slice(0, 2000);
+    if (message.length < 3)
+      throw new Error('Please enter at least three characters.');
+    const feedback = await updateDatabase((database) => {
+      const platform = studyPlatform(database);
+      membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
+      const entry = {
+        id: randomUUID(),
+        userId: req.rootUserId,
+        type,
+        message,
+        createdAt: new Date().toISOString(),
+      };
+      platform.feedback.push(entry);
+      platform.feedback = platform.feedback.slice(-500);
+      return entry;
+    });
+    return res.status(201).json({
+      feedback: {
+        id: feedback.id,
+        type: feedback.type,
+        createdAt: feedback.createdAt,
+      },
+    });
+  } catch (error) {
+    return res
+      .status(error.status || 400)
+      .json({ message: error.message || 'Unable to send feedback.' });
+  }
 };

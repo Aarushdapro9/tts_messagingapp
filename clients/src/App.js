@@ -30,6 +30,7 @@ function App() {
           <Route exact path="/study/timetable" element={<StudyPlatform />} />
           <Route exact path="/study/subjects" element={<StudyPlatform />} />
           <Route exact path="/study/analytics" element={<StudyPlatform />} />
+          <Route exact path="/study/admin" element={<StudyPlatform />} />
           <Route exact path="/" element={<Start />} />
         </Routes>
       </Router>

@@ -10,6 +10,13 @@
 
 # production
 /build
+output/
+tmp/
+
+# Private study materials and local exports
+*.pdf
+*.zip
+!package-lock.json
 
 # misc
 .DS_Store

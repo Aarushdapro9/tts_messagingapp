@@ -534,6 +534,7 @@ export default function EconomicsPractice({
   onResetProgress,
   initialMode = 'random',
   initialTopic = 'All topics',
+  draftStorageKey = DRAFT_KEY,
 }) {
   const launchParams = new URLSearchParams(window.location.search);
   const launchMode = launchParams.get('mode') || initialMode;
@@ -640,10 +641,10 @@ export default function EconomicsPractice({
       startedAt,
       savedAt: Date.now(),
     };
-    localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
-  }, [session, index, answers, flags, startedAt, submitted]);
+    localStorage.setItem(draftStorageKey, JSON.stringify(draft));
+  }, [session, index, answers, flags, startedAt, submitted, draftStorageKey]);
   useEffect(() => {
-    const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+    const draft = JSON.parse(localStorage.getItem(draftStorageKey) || 'null');
     if (draft?.session?.ids?.length) {
       setSession(draft.session);
       setIndex(draft.index || 0);
@@ -652,7 +653,7 @@ export default function EconomicsPractice({
       setStartedAt(draft.startedAt || Date.now());
       setNotice('Resumed your saved Economics practice session.');
     }
-  }, []);
+  }, [draftStorageKey]);
   useEffect(() => {
     const onKey = (event) => {
       if (
@@ -859,7 +860,7 @@ export default function EconomicsPractice({
     setSession({ ...session, resultSaved: true });
     setSubmitted(true);
     setShowResults(true);
-    localStorage.removeItem(DRAFT_KEY);
+    localStorage.removeItem(draftStorageKey);
   };
   const openSource = () => {
     const paper = papers.find((item) => item.id === activeQuestion?.paperId);
@@ -1163,7 +1164,7 @@ export default function EconomicsPractice({
         }
         onFinish={finish}
         onExit={() => {
-          localStorage.removeItem(DRAFT_KEY);
+          localStorage.removeItem(draftStorageKey);
           setSession(null);
         }}
       />
@@ -1216,7 +1217,9 @@ export default function EconomicsPractice({
         };
       })
     : [];
-  const sessionCorrect = sessionRecords.filter((record) => record.correct).length;
+  const sessionCorrect = sessionRecords.filter(
+    (record) => record.correct
+  ).length;
   const sessionMistakes = sessionRecords.filter((record) => !record.correct);
   const currentPaperResult = session?.resultSaved
     ? {
@@ -1239,7 +1242,10 @@ export default function EconomicsPractice({
     .slice(-10);
   const historyPoints = paperHistory
     .map((item, itemIndex) => {
-      const x = paperHistory.length === 1 ? 50 : 5 + (itemIndex / (paperHistory.length - 1)) * 90;
+      const x =
+        paperHistory.length === 1
+          ? 50
+          : 5 + (itemIndex / (paperHistory.length - 1)) * 90;
       const y = 94 - Math.max(0, Math.min(100, item.score || 0)) * 0.84;
       return `${x},${y}`;
     })
@@ -1261,7 +1267,9 @@ export default function EconomicsPractice({
           <div>
             <p>IGCSE ECONOMICS 0455 · PAPER 1</p>
             <h2>{session.title} results</h2>
-            <span>Your attempt has been saved and synced before this review.</span>
+            <span>
+              Your attempt has been saved and synced before this review.
+            </span>
           </div>
           <button type="button" className="quiet-button" onClick={leaveResults}>
             Back to dashboard
@@ -1270,8 +1278,15 @@ export default function EconomicsPractice({
         <section className="paper-results-hero">
           <div>
             <span>Score</span>
-            <strong>{sessionCorrect}/{sessionRecords.length}</strong>
-            <small>{Math.round((sessionCorrect / Math.max(1, sessionRecords.length)) * 100)}% correct</small>
+            <strong>
+              {sessionCorrect}/{sessionRecords.length}
+            </strong>
+            <small>
+              {Math.round(
+                (sessionCorrect / Math.max(1, sessionRecords.length)) * 100
+              )}
+              % correct
+            </small>
           </div>
           <div>
             <span>To revisit</span>
@@ -1280,7 +1295,9 @@ export default function EconomicsPractice({
           </div>
           <div>
             <span>Time taken</span>
-            <strong>{Math.max(1, Math.round((Date.now() - startedAt) / 60000))} min</strong>
+            <strong>
+              {Math.max(1, Math.round((Date.now() - startedAt) / 60000))} min
+            </strong>
             <small>for this attempt</small>
           </div>
         </section>
@@ -1290,36 +1307,64 @@ export default function EconomicsPractice({
               <p>IMPROVEMENT</p>
               <h3>Past-paper score trend</h3>
             </div>
-            <span>{paperHistory.length} saved paper{paperHistory.length === 1 ? '' : 's'}</span>
+            <span>
+              {paperHistory.length} saved paper
+              {paperHistory.length === 1 ? '' : 's'}
+            </span>
           </div>
           {paperHistory.length ? (
             <>
-              <svg viewBox="0 0 100 100" role="img" aria-label="Past-paper score trend">
+              <svg
+                viewBox="0 0 100 100"
+                role="img"
+                aria-label="Past-paper score trend"
+              >
                 <line x1="5" y1="10" x2="95" y2="10" />
                 <line x1="5" y1="52" x2="95" y2="52" />
                 <line x1="5" y1="94" x2="95" y2="94" />
                 <polyline points={historyPoints} />
                 {paperHistory.map((item, itemIndex) => {
-                  const x = paperHistory.length === 1 ? 50 : 5 + (itemIndex / (paperHistory.length - 1)) * 90;
-                  const y = 94 - Math.max(0, Math.min(100, item.score || 0)) * 0.84;
-                  return <circle key={item.id} cx={x} cy={y} r="2.5"><title>{`${item.score}% · ${new Date(item.date).toLocaleDateString()}`}</title></circle>;
+                  const x =
+                    paperHistory.length === 1
+                      ? 50
+                      : 5 + (itemIndex / (paperHistory.length - 1)) * 90;
+                  const y =
+                    94 - Math.max(0, Math.min(100, item.score || 0)) * 0.84;
+                  return (
+                    <circle key={item.id} cx={x} cy={y} r="2.5">
+                      <title>{`${item.score}% · ${new Date(item.date).toLocaleDateString()}`}</title>
+                    </circle>
+                  );
                 })}
               </svg>
               <div className="paper-history-labels">
                 <span>{paperHistory[0]?.score}% first</span>
-                <span>{paperHistory[paperHistory.length - 1]?.score}% latest</span>
+                <span>
+                  {paperHistory[paperHistory.length - 1]?.score}% latest
+                </span>
               </div>
             </>
-          ) : <p className="mcq-notice">Complete a past paper or timed exam to build your improvement graph.</p>}
+          ) : (
+            <p className="mcq-notice">
+              Complete a past paper or timed exam to build your improvement
+              graph.
+            </p>
+          )}
         </section>
         <section className="quest9-card paper-mistakes">
           <div className="section-heading">
             <div>
               <p>REVIEW</p>
-              <h3>{sessionMistakes.length ? 'Questions to revisit' : 'Perfect paper'}</h3>
+              <h3>
+                {sessionMistakes.length
+                  ? 'Questions to revisit'
+                  : 'Perfect paper'}
+              </h3>
             </div>
             {sessionMistakes.length > 0 && (
-              <button type="button" onClick={reviewMistakes}>Review in paper</button>
+              <button type="button" onClick={reviewMistakes}>
+                Review in paper
+              </button>
             )}
           </div>
           {sessionMistakes.length ? (
@@ -1328,18 +1373,27 @@ export default function EconomicsPractice({
                 <li key={record.id}>
                   <div>
                     <b>Question {record.questionIndex + 1}</b>
-                    <span>{record.question?.questionText || 'Question unavailable on this device.'}</span>
+                    <span>
+                      {record.question?.questionText ||
+                        'Question unavailable on this device.'}
+                    </span>
                   </div>
                   <p>
                     Your answer: <strong>{record.selected || 'Skipped'}</strong>
-                    {' · '}Correct answer: <strong>{record.question?.answer || '—'}</strong>
+                    {' · '}Correct answer:{' '}
+                    <strong>{record.question?.answer || '—'}</strong>
                   </p>
-                  <small>{record.question?.topic || 'Uncategorised'} · {questionExplanation(record.question)}</small>
+                  <small>
+                    {record.question?.topic || 'Uncategorised'} ·{' '}
+                    {questionExplanation(record.question)}
+                  </small>
                 </li>
               ))}
             </ol>
           ) : (
-            <p className="mcq-notice">Excellent work — every submitted answer was correct.</p>
+            <p className="mcq-notice">
+              Excellent work — every submitted answer was correct.
+            </p>
           )}
         </section>
       </section>
