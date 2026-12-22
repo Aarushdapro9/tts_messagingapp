@@ -143,51 +143,6 @@ function FeedbackButton() {
     </aside>
   );
 }
-function BetaControls({ status, onUpdate }) {
-  const [open, setOpen] = useState(status.registrationOpen);
-  const [capacity, setCapacity] = useState(status.betaCapacity || 5);
-  const [note, setNote] = useState('');
-  const save = async () => {
-    try {
-      const result = await setStudyRegistration(open, capacity);
-      setNote(
-        `Registration ${result.registrationOpen ? 'open' : 'closed'} · ${result.betaCapacity} seats.`
-      );
-      onUpdate();
-    } catch (error) {
-      setNote(error.response?.data?.message || error.message);
-    }
-  };
-  return (
-    <aside className="study-beta-controls study-card">
-      <b>Private beta</b>
-      <label>
-        <input
-          type="checkbox"
-          checked={open}
-          onChange={(event) => setOpen(event.target.checked)}
-        />{' '}
-        Registration open
-      </label>
-      <label>
-        Approved seats{' '}
-        <input
-          type="number"
-          min="5"
-          max="10"
-          value={capacity}
-          onChange={(event) => setCapacity(event.target.value)}
-        />
-      </label>
-      <small>{status.approvedCount || 0} approved</small>
-      <button className="study-secondary" onClick={save}>
-        Save beta controls
-      </button>
-      {note && <small>{note}</small>}
-    </aside>
-  );
-}
-
 function Onboarding({ state, curriculum, onSave }) {
   const [draft, setDraft] = useState(state);
   const [step, setStep] = useState(1);
@@ -1089,12 +1044,6 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
   }, [focusRunning, focusSeconds]);
   if (!state.onboardingComplete)
     return <Onboarding state={state} curriculum={curriculum} onSave={save} />;
-  const subjectUnits = state.profile.subjects.flatMap(
-    (subject) =>
-      curriculum.subjects
-        .find((item) => item.subject === subject)
-        ?.units.map((unit) => ({ ...unit, subject })) || []
-  );
   const navigation = [
     ['home', 'Home'],
     ['planner', 'Planner'],
