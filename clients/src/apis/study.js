@@ -1,7 +1,17 @@
 import axios from 'axios';
 
-const apiRoot = process.env.REACT_APP_API_URL || 'http://localhost:8000';
-const client = () => axios.create({ baseURL: `${apiRoot}/api/study`, headers: { Authorization: `Bearer ${localStorage.getItem('userInfo') ? JSON.parse(localStorage.getItem('userInfo')).token : ''}` } });
+// Use the same configured API origin as the rest of the app.  The localhost
+// fallback is only for a local development server; production requests must
+// stay on the deployed API origin rather than trying the visitor's localhost.
+const apiRoot = process.env.REACT_APP_API_URL || process.env.REACT_APP_SERVER_URL || '';
+const token = () => {
+  try {
+    return JSON.parse(localStorage.getItem('userInfo') || '{}').token || localStorage.getItem('userToken') || '';
+  } catch {
+    return localStorage.getItem('userToken') || '';
+  }
+};
+const client = () => axios.create({ baseURL: `${apiRoot}/api/study`, headers: { Authorization: `Bearer ${token()}` } });
 
 export const studyStatus = () => client().get('/status').then((response) => response.data);
 export const requestStudyAccess = () => client().post('/applications').then((response) => response.data);
