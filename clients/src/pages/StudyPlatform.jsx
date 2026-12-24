@@ -843,6 +843,22 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
     setState(response.state);
     setMessage('Saved and synced across your devices.');
   };
+  const saveOnboarding = async (next) => {
+    const response = await saveStudyWorkspace(next);
+    setState(response.state);
+    if (next.onboardingComplete) {
+      try {
+        const plan = await regenerateStudyTimetable(today());
+        setState(plan.state);
+        setMessage(plan.state.scheduleWarning || 'Your timetable is ready.');
+      } catch (error) {
+        setMessage(
+          error.response?.data?.message ||
+            'Your setup was saved, but your timetable could not be generated. Try Generate timetable.'
+        );
+      }
+    }
+  };
   const processCommitment = async (commitment) => {
     try {
       const response = commitment.id
@@ -1043,7 +1059,13 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
     return () => window.clearInterval(timer);
   }, [focusRunning, focusSeconds]);
   if (!state.onboardingComplete)
-    return <Onboarding state={state} curriculum={curriculum} onSave={save} />;
+    return (
+      <Onboarding
+        state={state}
+        curriculum={curriculum}
+        onSave={saveOnboarding}
+      />
+    );
   const navigation = [
     ['home', 'Home'],
     ['planner', 'Planner'],

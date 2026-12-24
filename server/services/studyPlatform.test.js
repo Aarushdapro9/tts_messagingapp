@@ -132,6 +132,86 @@ test('regeneration preserves completed and unaffected unfinished revision sessio
   assert.ok(plan.tasks.some((task) => task.id === 'keep'));
 });
 
+test('new student timetable fills availability without overlapping completed work, exams or buffered commitments', () => {
+  const state = defaultStudentState();
+  state.profile.subjects = ['History', 'Physics'];
+  state.settings.preferredStart = '16:00';
+  state.settings.preferredEnd = '22:00';
+  state.tasks = [
+    {
+      id: 'done',
+      date: '2026-12-21',
+      start: '16:00',
+      end: '16:30',
+      duration: 30,
+      completed: true,
+      generated: true,
+    },
+  ];
+  state.exams = [{ subject: 'Physics', date: '2026-12-21', time: '18:00' }];
+  state.commitments = [
+    validateCommitment({
+      name: 'Tuition',
+      start: '17:00',
+      end: '17:30',
+      recurrence: 'once',
+      date: '2026-12-21',
+      travelMinutes: 15,
+    }),
+  ];
+  const plan = generateStudentPlan(state, AW4_MOCK_CURRICULUM, '2026-12-21', 1);
+  const added = plan.tasks.filter((task) => task.id !== 'done');
+  assert.ok(added.length >= 2);
+  assert.ok(
+    added.every(
+      (task) =>
+        task.start >= '16:30' &&
+        (task.end <= '16:45' || task.start >= '17:45') &&
+        (task.end <= '18:00' || task.start >= '20:00')
+    )
+  );
+  assert.ok(
+    added.every(
+      (task) => ['History', 'Physics'].includes(task.subject) && task.unitId
+    )
+  );
+  for (let i = 1; i < added.length; i++)
+    assert.ok(added[i - 1].end <= added[i].start);
+  assert.equal(plan.tasks.find((task) => task.id === 'done').completed, true);
+});
+
+test('moves a displaced session without losing its identity or content', () => {
+  const state = defaultStudentState();
+  state.profile.subjects = ['History'];
+  state.tasks = [
+    {
+      id: 'move-me',
+      date: '2026-12-21',
+      start: '16:30',
+      end: '17:15',
+      duration: 45,
+      title: 'My revision',
+      subject: 'History',
+      generated: true,
+    },
+  ];
+  state.commitments = [
+    validateCommitment({
+      name: 'Lesson',
+      start: '16:30',
+      end: '17:30',
+      recurrence: 'once',
+      date: '2026-12-21',
+    }),
+  ];
+  const plan = generateStudentPlan(state, AW4_MOCK_CURRICULUM, '2026-12-21', 1);
+  assert.equal(
+    plan.tasks.find((task) => task.id === 'move-me').title,
+    'My revision'
+  );
+  assert.ok(plan.tasks.find((task) => task.id === 'move-me').start >= '17:30');
+});
+
 test('each student begins with isolated progress and commitments', () => {
   const first = defaultStudentState();
   const second = defaultStudentState();

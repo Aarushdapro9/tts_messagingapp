@@ -626,9 +626,10 @@ export function occursOn(commitment, date, state) {
       Math.floor(
         (Date.parse(`${date}T00:00:00Z`) -
           Date.parse(`${commitment.startDate}T00:00:00Z`)) /
-          86_400_000
+          86_400_000 /
+          7
       ) %
-        14 ===
+        2 ===
       0
     );
   return true;
@@ -691,8 +692,16 @@ function availableSlots(state, date) {
     .map((item) => ({ start: item.blockedStart, end: item.blockedEnd }))
     .concat(
       state.tasks
-        .filter((task) => task.date === date && !task.completed)
+        .filter((task) => task.date === date)
         .map((task) => ({ start: minutes(task.start), end: minutes(task.end) }))
+    )
+    .concat(
+      (state.exams || [])
+        .filter((exam) => exam.date === date)
+        .map((exam) => ({
+          start: minutes(exam.time),
+          end: minutes(exam.time) + (Number(exam.duration) || 120),
+        }))
     )
     .sort((a, b) => a.start - b.start);
   const slots = [];
@@ -728,14 +737,19 @@ export function generateStudentPlan(
     };
   // Keep completed, past and still-valid future work. A commitment update only
   // moves affected unfinished work; it never silently deletes the rest.
+  const displaced = [];
   const taskList = state.tasks.filter((task) => {
-    if (task.completed || task.date < from || !task.generated) return true;
-    return !commitmentOccurrences(state, task.date, false).some((commitment) =>
-      overlaps(
-        { start: minutes(task.start), end: minutes(task.end) },
-        { start: commitment.blockedStart, end: commitment.blockedEnd }
-      )
+    if (task.completed || task.fixed || task.date < from || !task.generated)
+      return true;
+    const conflict = commitmentOccurrences(state, task.date, false).some(
+      (commitment) =>
+        overlaps(
+          { start: minutes(task.start), end: minutes(task.end) },
+          { start: commitment.blockedStart, end: commitment.blockedEnd }
+        )
     );
+    if (conflict) displaced.push(task);
+    return !conflict;
   });
   const generated = [];
   let cursor = taskList.filter((task) => task.generated).length;
@@ -743,49 +757,75 @@ export function generateStudentPlan(
     const date = addDays(from, index);
     let dailyMinutes = taskList
       .concat(generated)
-      .filter((task) => task.date === date && !task.completed)
+      .filter((task) => task.date === date)
       .reduce((sum, task) => sum + task.duration, 0);
     const slots = availableSlots(
       { ...state, tasks: taskList.concat(generated) },
       date
     );
     for (const slot of slots) {
-      if (dailyMinutes >= state.settings.maximumDailyMinutes) break;
-      const duration = Math.min(
-        45,
-        slot.end - slot.start,
-        state.settings.maximumDailyMinutes - dailyMinutes
-      );
-      if (duration < 20) continue;
-      const unit = selected[cursor++ % selected.length];
-      generated.push({
-        id: `study-${date}-${slot.start}-${unit.id}`,
-        date,
-        start: time(slot.start),
-        end: time(slot.start + duration),
-        duration,
-        subject: unit.subject,
-        unitId: unit.id,
-        unit: unit.name,
-        title: `${unit.subject}: ${unit.name}`,
-        objective: `Retrieve and apply key knowledge from ${unit.name}.`,
-        activity:
-          unit.subject === 'Science'
-            ? 'Use Science Revision Centre practice.'
-            : `Active recall, then timed practice for ${unit.name}.`,
-        priority: 3,
-        completed: false,
-        fixed: false,
-        generated: true,
-      });
-      dailyMinutes += duration;
+      let slotStart = slot.start;
+      while (slot.end - slotStart >= 20) {
+        if (dailyMinutes >= state.settings.maximumDailyMinutes) break;
+        const pending = displaced[0];
+        const duration = Math.min(
+          pending ? pending.duration : 45,
+          slot.end - slotStart,
+          state.settings.maximumDailyMinutes - dailyMinutes
+        );
+        if (duration < 20) break;
+        if (pending && duration < pending.duration) break;
+        const upcoming = (state.exams || []).filter(
+          (exam) => exam.date >= date && exam.date <= addDays(date, 14)
+        );
+        const urgent = selected.filter((unit) =>
+          upcoming.some((exam) => exam.subject === unit.subject)
+        );
+        const choices = urgent.length && cursor % 2 === 0 ? urgent : selected;
+        const unit = choices[cursor++ % choices.length];
+        generated.push({
+          ...(pending || {}),
+          id: pending?.id || `study-${date}-${slotStart}-${unit.id}`,
+          date,
+          start: time(slotStart),
+          end: time(slotStart + duration),
+          duration,
+          subject: pending?.subject || unit.subject,
+          unitId: pending?.unitId || unit.id,
+          unit: pending?.unit || unit.name,
+          title: pending?.title || `${unit.subject}: ${unit.name}`,
+          objective:
+            pending?.objective ||
+            `Retrieve and apply key knowledge from ${unit.name}.`,
+          activity:
+            pending?.activity ||
+            (unit.subject === 'Science'
+              ? 'Use Science Revision Centre practice.'
+              : `Active recall, then timed practice for ${unit.name}.`),
+          priority: pending?.priority ?? 3,
+          completed: false,
+          fixed: false,
+          generated: true,
+        });
+        if (pending) displaced.shift();
+        dailyMinutes += duration;
+        slotStart += duration;
+      }
     }
   }
+  if (displaced.length)
+    throw new Error(
+      'There is not enough available time to reschedule existing sessions. Adjust availability or commitments first.'
+    );
   return {
     tasks: taskList.concat(generated),
-    warning: generated.length
-      ? ''
-      : 'There is not enough free time inside the selected availability. Adjust commitments, maximum daily minutes, or availability.',
+    warning:
+      generated.length ||
+      taskList.some(
+        (task) => task.generated && !task.completed && task.date >= from
+      )
+        ? ''
+        : 'There is not enough free time inside the selected availability. Adjust commitments, maximum daily minutes, or availability.',
   };
 }
 
