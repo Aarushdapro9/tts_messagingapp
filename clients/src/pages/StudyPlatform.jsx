@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { FiHome, FiCalendar, FiBookOpen, FiFlag, FiBarChart2, FiFolder, FiSettings, FiShield, FiMessageSquare } from 'react-icons/fi';
 import {
   addStudyCommitment,
   cancelStudyOccurrence,
@@ -28,6 +29,7 @@ import ScienceRevision from '../components/ScienceRevision';
 import './studyPlatform.css';
 import './studyPlatform-premium.css';
 import './studyPlatform-v2.css';
+import './studyPlatform-refined.css';
 
 const categories = [
   'School lesson',
@@ -1083,13 +1085,13 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
       />
     );
   const navigation = [
-    ['home', 'Home'],
-    ['planner', 'Planner'],
-    ['study', 'Study'],
-    ['exams', 'Exams'],
-    ['progress', 'Progress'],
-    ['resources', 'Resources'],
-    ['settings', 'Settings'],
+    ['home', 'Home', FiHome],
+    ['planner', 'Planner', FiCalendar],
+    ['study', 'Study', FiBookOpen],
+    ['exams', 'Exams', FiFlag],
+    ['progress', 'Progress', FiBarChart2],
+    ['resources', 'Resources', FiFolder],
+    ['settings', 'Settings', FiSettings],
   ];
   const activeTasks = state.tasks.filter((task) => !task.completed);
   const nextTask = activeTasks.sort((left, right) =>
@@ -1120,30 +1122,33 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
           <b>Quest 9</b>
         </div>
         <nav>
-          {navigation.map(([id, label]) => (
+          {navigation.map(([id, label, Icon]) => (
             <button
               key={id}
-              className={section === id ? 'active' : ''}
+              className={section === id ? 'active' : ''} aria-current={section === id ? 'page' : undefined} aria-label={label} title={label}
               onClick={() => setSection(id)}
             >
-              <span>{label}</span>
+              <Icon aria-hidden="true" /><span>{label}</span>
             </button>
           ))}
           {owner && (
             <button
               className={section === 'admin' ? 'active' : ''}
+              aria-label="Command centre"
+              title="Command centre"
+              aria-current={section === 'admin' ? 'page' : undefined}
               onClick={() => setSection('admin')}
             >
-              <span>Command centre</span>
+              <FiShield aria-hidden="true" /><span>Command centre</span>
             </button>
           )}
         </nav>
         <div className="study-nav-footer">
-          <button onClick={() => setPaletteOpen(true)}>
+          <button aria-label="Command menu" title="Command menu" onClick={() => setPaletteOpen(true)}>
             ⌘ <span>Command menu</span>
           </button>
-          <Link to="/chats">
-            ← <span>Messages</span>
+          <Link to="/chats" aria-label="Messages" title="Messages">
+            <FiMessageSquare aria-hidden="true" /><span>Messages</span>
           </Link>
         </div>
       </aside>
@@ -2251,7 +2256,7 @@ export default function StudyPlatform() {
     );
   if (!status)
     return (
-      <div className="study-page">Loading your private study workspace…</div>
+      <div className="study-page study-loading" role="status"><span className="study-loading-spinner" aria-hidden="true" />Loading your private study workspace...</div>
     );
   if (status.unauthenticated)
     return (
@@ -2334,7 +2339,7 @@ export default function StudyPlatform() {
     );
   if (!workspace)
     return (
-      <div className="study-page">Loading your private study workspace…</div>
+      <div className="study-page study-loading" role="status"><span className="study-loading-spinner" aria-hidden="true" />Loading your private study workspace...</div>
     );
   return (
     <div className="study-page">
