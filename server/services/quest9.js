@@ -49,10 +49,57 @@ const focusFor = (subject, topic, minutes) => ({
 
 function timeAfterMinutes(start, duration) {
   const [hours, minutes] = start.split(':').map(Number); const total = hours * 60 + minutes + duration;
-  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+  const clamped = Math.min(23 * 60 + 59, Math.max(0, total));
+  return `${String(Math.floor(clamped / 60)).padStart(2, '0')}:${String(clamped % 60).padStart(2, '0')}`;
 }
+const isDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(String(value || ''));
+const isTime = (value) => {
+  if (!/^\d{2}:\d{2}$/.test(String(value || ''))) return false;
+  const [hours, minutes] = value.split(':').map(Number);
+  return hours >= 0 && hours < 24 && minutes >= 0 && minutes < 60;
+};
+const minutesOfDay = (value) => {
+  const [hours, minutes] = value.split(':').map(Number);
+  return hours * 60 + minutes;
+};
+const formatMinutes = (value) =>
+  `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
+const intervalsOverlap = (aStart, aEnd, bStart, bEnd) => aStart < bEnd && aEnd > bStart;
+const examBlocksForDate = (exams, date) =>
+  (Array.isArray(exams) ? exams : [])
+    .filter((exam) => exam && !exam.completed && exam.date === date)
+    .map((exam) => {
+      if (exam.start === 'Morning') {
+        const end = isTime(exam.extensionStart)
+          ? Math.max(12 * 60, minutesOfDay(exam.extensionStart) + 60)
+          : 12 * 60;
+        return { start: '08:30', end: formatMinutes(Math.min(23 * 60 + 59, end)), title: `Exam: ${exam.title || exam.subject}` };
+      }
+      if (!isTime(exam.start)) return null;
+      const duration = Math.max(30, Math.min(300, Number(exam.duration) || 120));
+      return { start: exam.start, end: timeAfterMinutes(exam.start, duration), title: `Exam: ${exam.title || exam.subject}` };
+    })
+    .filter(Boolean);
+const subtractBlocked = (slots, blocked) => {
+  let result = slots.map(([start, end]) => [minutesOfDay(start), minutesOfDay(end)]);
+  for (const item of blocked) {
+    const bStart = minutesOfDay(item.start);
+    const bEnd = minutesOfDay(item.end);
+    const next = [];
+    for (const [sStart, sEnd] of result) {
+      if (!intervalsOverlap(sStart, sEnd, bStart, bEnd)) {
+        next.push([sStart, sEnd]);
+      } else {
+        if (bStart - sStart >= 15) next.push([sStart, bStart]);
+        if (sEnd - bEnd >= 15) next.push([bEnd, sEnd]);
+      }
+    }
+    result = next;
+  }
+  return result.map(([start, end]) => [formatMinutes(start), formatMinutes(end)]);
+};
 
-function blocksFor(date, isHoliday, ankiMinutes) {
+function blocksFor(date, isHoliday, ankiMinutes, exams = []) {
   const day = dayOfWeek(date); const weekend = day === 0 || day === 6;
   const blocks = [];
   const block = (title, start, end, kind = 'protected') => blocks.push({ id: `${date}-${title}`.replace(/\W+/g, '-').toLowerCase(), title, start, end, kind, locked: true });
@@ -65,12 +112,14 @@ function blocksFor(date, isHoliday, ankiMinutes) {
   if (day === 5) block('Additional class', '20:45', '21:45');
   block('Dinner', day === 5 ? '20:00' : '20:30', day === 5 ? '20:30' : '21:00');
   const ankiEnd = timeAfterMinutes('22:00', ankiMinutes);
-  block('Daily Anki', '22:00', ankiEnd, 'anki'); block('Wind-down', ankiEnd, '22:30'); block('Bedtime', '22:30', '23:59');
+  block('Daily Anki', '22:00', ankiEnd, 'anki');
+  if (ankiEnd < '22:30') block('Wind-down', ankiEnd, '22:30');
+  block('Bedtime', '22:30', '23:59');
   if (isHoliday) {
     block('Morning break', '11:00', '11:15'); block('Lunch and personal time', '12:00', '14:00');
     if (day === 2) { block('Personal time before class', '16:00', '16:45'); block('Personal time after class', '18:00', '19:00'); }
     else block('Personal time', '16:00', '19:00');
-    block('Free time', '20:00', '20:30');
+    if (day !== 5) block('Free time', '20:00', '20:30');
   }
   if (!isHoliday && !weekend) {
     if (day === 1) { block('Homework', '17:00', '17:45'); block('Break', '18:45', '19:00'); block('Free time', '20:00', '20:30'); }
@@ -79,6 +128,10 @@ function blocksFor(date, isHoliday, ankiMinutes) {
     if (day === 5) { block('Homework', '17:00', '17:45'); block('Break', '18:45', '19:00'); block('Break', '19:45', '20:00'); }
   }
   if (weekend && !isHoliday) { block('Break', '19:00', '19:10'); block('Break', '20:10', '20:30'); }
+  for (const exam of examBlocksForDate(exams, date)) {
+    const coveredBySchool = !weekend && !isHoliday && exam.start >= '07:50' && exam.end <= (['16:30', '18:00', '18:30', '18:30', '16:30'][day - 1]);
+    if (!coveredBySchool) block(exam.title, exam.start, exam.end, 'exam');
+  }
   return blocks;
 }
 
@@ -100,11 +153,12 @@ function minutesBetween(start, end) { const [h1, m1] = start.split(':').map(Numb
 const mathsFamily = new Set(['Mathematics', 'Further Mathematics']);
 const studyGroupFor = (subject) => mathsFamily.has(subject) ? 'Mathematics & Further Mathematics' : subject;
 
-function selectBalancedTopic(topics, evidence, date, plannedMinutes, groupsUsedToday) {
+function selectBalancedTopic(topics, evidence, date, plannedMinutes, groupsUsedToday, exams = QUEST_EXAMS) {
   const groups = [...new Set(topics.map((topic) => studyGroupFor(topic.subject)))];
   const lowestPlanned = Math.min(...groups.map((group) => plannedMinutes.get(group) || 0));
-  const nextExam = QUEST_EXAMS.filter((exam) => !exam.completed && exam.date >= date).sort((a, b) => a.date.localeCompare(b.date))[0];
-  const daysUntilExam = nextExam ? Math.max(0, Math.round((parseDate(nextExam.date) - parseDate(date)) / DAY)) : null;
+  const upcomingExams = (Array.isArray(exams) ? exams : QUEST_EXAMS)
+    .filter((exam) => exam && !exam.completed && isDate(exam.date) && exam.date >= date)
+    .sort((a, b) => a.date.localeCompare(b.date));
   const topicEvidence = new Map((evidence.topics || []).map((topic) => [topic.id, topic]));
   const mistakes = evidence.mistakes || [];
   return topics.map((topic, index) => {
@@ -120,7 +174,9 @@ function selectBalancedTopic(topics, evidence, date, plannedMinutes, groupsUsedT
     const evidenceNeed = attempts === 0 ? 13 : Math.max(0, 8 - attempts);
     const recencyNeed = Math.min(14, reviewed / 3);
     const mistakeNeed = Math.min(24, unresolvedMistakes * 8);
-    const examNeed = nextExam && (nextExam.subject === topic.subject || (mathsFamily.has(nextExam.subject) && mathsFamily.has(topic.subject))) && daysUntilExam <= 18 ? (19 - daysUntilExam) * 2 : 0;
+    const subjectExam = upcomingExams.find((exam) => exam.subject === topic.subject || (mathsFamily.has(exam.subject) && mathsFamily.has(topic.subject)));
+    const daysUntilExam = subjectExam ? Math.max(0, Math.round((parseDate(subjectExam.date) - parseDate(date)) / DAY)) : null;
+    const examNeed = subjectExam && daysUntilExam <= 18 ? (19 - daysUntilExam) * 2 : 0;
     return { topic, score: fairShare + masteryNeed + evidenceNeed + recencyNeed + mistakeNeed + examNeed - index * .001 };
   }).sort((a, b) => b.score - a.score)[0].topic;
 }
@@ -129,16 +185,22 @@ export function generateQuestState(customSettings = {}, planningEvidence = {}) {
   const settings = { holidayStart: '2026-12-13', holidayEnd: '2027-01-03', intensity: 'intensive', ankiMinutes: 15, weekendStart: '18:00', sound: false, theme: 'dark', priorityWeights: { exam: 5, mastery: 4, recency: 3, mistakes: 3 }, ...customSettings };
   settings.ankiMinutes = Math.max(5, Math.min(30, Number(settings.ankiMinutes) || 15));
   settings.weekendStart = '18:00';
+  if (!isDate(settings.holidayStart)) settings.holidayStart = '2026-12-13';
+  if (!isDate(settings.holidayEnd)) settings.holidayEnd = '2027-01-03';
+  if (settings.holidayEnd < settings.holidayStart) throw new Error('Holiday end date cannot precede holiday start date.');
+  const exams = Array.isArray(planningEvidence.exams) ? planningEvidence.exams : QUEST_EXAMS;
   const topics = QUEST_SUBJECTS.flatMap(([subject, items]) => items.map((name, index) => ({ id: `${subject}-${index}`.replace(/[^a-z0-9]+/gi, '-').toLowerCase(), subject, name, mastery: 'unexplored', lastReviewed: null, nextReview: null, practiceScores: [], weaknesses: [] })));
-  const quests = []; const schedule = []; const plannedMinutes = new Map();
+  const quests = []; const schedule = []; const plannedMinutes = new Map(planningEvidence.seedPlannedMinutes instanceof Map ? planningEvidence.seedPlannedMinutes : []);
   for (let date = '2026-11-30'; date <= '2027-02-04'; date = addDays(date, 1)) {
     const holiday = date >= settings.holidayStart && date <= settings.holidayEnd;
-    schedule.push(...blocksFor(date, holiday, settings.ankiMinutes));
-    const slots = availableSlots(date, holiday, settings.intensity);
+    schedule.push(...blocksFor(date, holiday, settings.ankiMinutes, exams));
+    const examBlocks = examBlocksForDate(exams, date);
+    const rawSlots = availableSlots(date, holiday, settings.intensity);
+    const slots = examBlocks.length ? subtractBlocked(rawSlots, examBlocks) : rawSlots;
     const count = date >= '2027-01-19' ? Math.min(2, slots.length) : slots.length;
     const groupsUsedToday = new Set();
     for (let index = 0; index < count; index += 1) {
-      const topic = selectBalancedTopic(topics, planningEvidence, date, plannedMinutes, groupsUsedToday); const [start, end] = slots[index]; const duration = minutesBetween(start, end);
+      const topic = selectBalancedTopic(topics, planningEvidence, date, plannedMinutes, groupsUsedToday, exams); const [start, end] = slots[index]; const duration = minutesBetween(start, end);
       const instructions = focusFor(topic.subject, topic.name, duration);
       const studyGroup = studyGroupFor(topic.subject);
       quests.push({ id: `quest-${date}-${index}`, date, start, end, duration, subject: topic.subject, studyGroup, topicId: topic.id, topic: topic.name, title: `${studyGroup === 'Mathematics & Further Mathematics' ? `${studyGroup}: ` : ''}${topic.name} training`, difficulty: duration >= 60 ? 'Focused' : 'Light', priority: 3, instructions, subtasks: instructions.map((text, subtaskIndex) => ({ id: `quest-${date}-${index}-step-${subtaskIndex}`, text, completed: false })), technique: 'Active recall → exam practice → mark and correct', xp: Math.min(90, duration), resources: [], notes: '', completed: false, skipped: false, fixed: false });
@@ -146,7 +208,7 @@ export function generateQuestState(customSettings = {}, planningEvidence = {}) {
     }
     quests.push({ id: `anki-${date}`, date, start: '22:00', end: timeAfterMinutes('22:00', settings.ankiMinutes), duration: settings.ankiMinutes, subject: 'Daily system', topic: 'Biology, Chemistry, Physics and Economics Anki', title: 'Protected daily Anki', difficulty: 'Daily', priority: 5, instructions: ['Complete due cards in Biology, Chemistry, Physics and Economics.', 'Flag difficult cards for tomorrow’s review.'], subtasks: [{ id: `anki-${date}-1`, text: 'Complete due cards', completed: false }, { id: `anki-${date}-2`, text: 'Flag difficult cards', completed: false }], technique: 'Spaced repetition', xp: 40, resources: [], notes: '', completed: false, skipped: false, fixed: true });
   }
-  return { version: 1, planVersion: 6, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), settings: { ...settings, notifications: false, dashboardAccent: 'violet' }, subjects: QUEST_SUBJECTS.map(([name]) => ({ name, currentGrade: '', targetGrade: '9', color: '' })), topics, exams: QUEST_EXAMS, quests, schedule, sessions: [], xpTransactions: [], achievements: [], mistakes: [], resources: [], pastPapers: [], goals: [], weeklyReviews: [], habits: {}, rewards: [], economicsPractice: { attempts: [], sessions: [], dailyChallenges: {} }, scienceProgress: { version: 3, flashcards: {}, attempts: [], sessions: [], topicEvidence: {}, blurts: [], diagramAttempts: [], calculationAttempts: [], activeMock: null, activeMockUpdatedAt: '', preferences: { award: 'double', extensionOnly: false }, dailyChallenges: {} } };
+  return { version: 1, planVersion: 6, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), settings: { ...settings, notifications: false, dashboardAccent: 'violet' }, subjects: QUEST_SUBJECTS.map(([name]) => ({ name, currentGrade: '', targetGrade: '9', color: '' })), topics, exams, quests, schedule, sessions: [], xpTransactions: [], achievements: [], mistakes: [], resources: [], pastPapers: [], goals: [], weeklyReviews: [], habits: {}, rewards: [], economicsPractice: { attempts: [], sessions: [], dailyChallenges: {} }, scienceProgress: { version: 3, flashcards: {}, attempts: [], sessions: [], topicEvidence: {}, blurts: [], diagramAttempts: [], calculationAttempts: [], activeMock: null, activeMockUpdatedAt: '', preferences: { award: 'double', extensionOnly: false }, dailyChallenges: {} } };
 }
 
 export function calculateQuest9Summary(state, now = new Date()) {
@@ -174,10 +236,15 @@ export function validateQuestState(state) {
   if (state.scienceProgress && (!Array.isArray(state.scienceProgress.attempts) || !Array.isArray(state.scienceProgress.sessions))) throw new Error('Science progress data is invalid.');
   const lockedBlocks = Array.isArray(state.schedule) ? state.schedule : [];
   for (const quest of state.quests) {
-    if (!/^\d{2}:\d{2}$/.test(quest.start) || !/^\d{2}:\d{2}$/.test(quest.end) || quest.start >= quest.end) throw new Error(`Invalid times for ${quest.title}.`);
+    if (!isTime(quest.start) || !isTime(quest.end) || quest.start >= quest.end) throw new Error(`Invalid times for ${quest.title}.`);
+    const dayBlocks = lockedBlocks.filter((item) => item.id.startsWith(quest.date) && item.kind !== 'anki');
     const holiday = quest.date >= state.settings?.holidayStart && quest.date <= state.settings?.holidayEnd;
-    if ([0, 6].includes(dayOfWeek(quest.date)) && !holiday && !quest.fixed && quest.start < '18:00') throw new Error('Weekend study cannot start before 6:00 PM outside holidays.');
-    for (const block of lockedBlocks.filter((item) => item.id.startsWith(quest.date) && item.kind !== 'anki')) {
+    const hasProtectedWeekendBlock = dayBlocks.length
+      ? dayBlocks.some((item) => item.title === 'Protected personal time' && item.start <= '00:00' && item.end >= '18:00')
+      : !holiday;
+    if (!quest.completed && !quest.fixed && [0, 6].includes(dayOfWeek(quest.date)) && hasProtectedWeekendBlock && quest.start < '18:00')
+      throw new Error('Weekend study cannot start before 6:00 PM outside holidays.');
+    for (const block of dayBlocks) {
       if (quest.start < block.end && quest.end > block.start) throw new Error(`${quest.title} overlaps protected ${block.title}.`);
     }
   }
@@ -190,20 +257,65 @@ export function validateQuestState(state) {
 // Rebuilds only unfinished future work. Completed work, user notes, mastery,
 // mistakes and all recorded evidence stay exactly as they are.
 export function regenerateFutureQuestPlan(state, settingsPatch = {}, today = isoDate(new Date())) {
-  const generated = generateQuestState({ ...state.settings, ...settingsPatch }, state);
-  const oldById = new Map(state.quests.map((quest) => [quest.id, quest]));
-  const generatedIds = new Set(generated.quests.map((quest) => quest.id));
-  generated.quests = generated.quests.map((quest) => {
-    const previous = oldById.get(quest.id);
-    return previous?.completed || previous?.date < today ? { ...quest, ...previous } : quest;
-  });
-  for (const quest of state.quests) {
-    if (!generatedIds.has(quest.id) && (quest.date < today || quest.completed || quest.custom)) generated.quests.push(quest);
+  const preservedQuests = state.quests.filter((quest) => quest.date < today || quest.completed || quest.custom);
+  const seedPlannedMinutes = new Map();
+  for (const quest of preservedQuests) {
+    if (!quest.fixed && !quest.skipped && quest.subject) {
+      const group = studyGroupFor(quest.subject);
+      seedPlannedMinutes.set(group, (seedPlannedMinutes.get(group) || 0) + Number(quest.duration || 0));
+    }
   }
+  const generated = generateQuestState(
+    { ...state.settings, ...settingsPatch },
+    { ...state, seedPlannedMinutes }
+  );
+  const preservedIds = new Set(preservedQuests.map((quest) => quest.id));
+  const preservedScheduleDates = new Set(
+    preservedQuests.filter((quest) => quest.date < today || quest.completed).map((quest) => quest.date)
+  );
+  const existingScheduleDates = new Set(
+    (Array.isArray(state.schedule) ? state.schedule : [])
+      .map((block) => String(block.id || '').slice(0, 10))
+      .filter(isDate)
+  );
+  const useExistingSchedule = (date) => preservedScheduleDates.has(date) && existingScheduleDates.has(date);
+  const nextSchedule = [
+    ...(Array.isArray(state.schedule) ? state.schedule : []).filter((block) => useExistingSchedule(String(block.id || '').slice(0, 10))),
+    ...generated.schedule.filter((block) => !useExistingSchedule(String(block.id || '').slice(0, 10))),
+  ];
+  const occupiedByDate = new Map();
+  for (const quest of preservedQuests) {
+    if (!quest.skipped) {
+      const list = occupiedByDate.get(quest.date) || [];
+      list.push(quest);
+      occupiedByDate.set(quest.date, list);
+    }
+  }
+  const nextQuests = [...preservedQuests];
+  for (const quest of generated.quests) {
+    if (quest.date < today || preservedIds.has(quest.id)) continue;
+    const occupied = occupiedByDate.get(quest.date) || [];
+    if (occupied.some((item) => intervalsOverlap(minutesOfDay(quest.start), minutesOfDay(quest.end), minutesOfDay(item.start), minutesOfDay(item.end)))) {
+      continue;
+    }
+    nextQuests.push(quest);
+    occupied.push(quest);
+    occupiedByDate.set(quest.date, occupied);
+  }
+  nextQuests.sort((a, b) => `${a.date}${a.start}`.localeCompare(`${b.date}${b.start}`));
   return {
     ...generated,
     planVersion: 6,
-    settings: { ...generated.settings, ...state.settings, ...settingsPatch },
+    quests: nextQuests,
+    schedule: nextSchedule,
+    settings: {
+      ...state.settings,
+      ...settingsPatch,
+      holidayStart: generated.settings.holidayStart,
+      holidayEnd: generated.settings.holidayEnd,
+      ankiMinutes: generated.settings.ankiMinutes,
+      weekendStart: '18:00',
+    },
     subjects: state.subjects,
     topics: state.topics,
     exams: state.exams,

@@ -271,3 +271,190 @@ test('expired or revoked Study administrators cannot retain administrative acces
     'administrator'
   );
 });
+
+test('recurring commitments with stale single-day date still block every matching day', () => {
+  const state = defaultStudentState();
+  state.profile.subjects = ['History', 'Biology'];
+  state.settings.preferredStart = '16:00';
+  state.settings.preferredEnd = '21:00';
+  const recurring = validateCommitment({
+    name: 'Evening Tuition',
+    category: 'Private tuition',
+    start: '16:00',
+    end: '18:00',
+    date: '2026-12-26',
+    recurrence: 'daily',
+    weekdays: [6],
+    startDate: '2026-12-26',
+    fixed: true,
+  });
+  assert.equal(recurring.date, '');
+  state.commitments = [recurring];
+  // Also simulate a legacy persisted recurring commitment that still has a stale date.
+  state.commitments.push({
+    ...validateCommitment({
+      name: 'Late Dinner',
+      category: 'Meal',
+      start: '19:30',
+      end: '20:30',
+      recurrence: 'daily',
+      startDate: '2026-12-26',
+      fixed: true,
+    }),
+    date: '2026-12-26',
+  });
+  assert.equal(commitmentOccurrences(state, '2026-12-27', false).length, 2);
+  const plan = generateStudentPlan(state, AW4_MOCK_CURRICULUM, '2026-12-26', 3);
+  assert.ok(plan.tasks.length > 0);
+  assert.ok(
+    plan.tasks.every(
+      (task) =>
+        task.start >= '18:00' &&
+        (task.end <= '19:30' || task.start >= '20:30')
+    )
+  );
+  assert.doesNotThrow(() => sanitiseStudentState({ ...state, tasks: plan.tasks }));
+});
+
+test('adding a protected daily commitment to a full 35-day timetable reschedules displaced work without failing', () => {
+  const state = defaultStudentState();
+  state.profile.subjects = ['History', 'Physics'];
+  state.settings.preferredStart = '16:30';
+  state.settings.preferredEnd = '21:30';
+  state.settings.maximumDailyMinutes = 120;
+  const initial = generateStudentPlan(state, AW4_MOCK_CURRICULUM, '2026-12-26', 35);
+  state.tasks = initial.tasks;
+  const originalCount = state.tasks.length;
+  state.commitments = [
+    validateCommitment({
+      name: 'Dinner',
+      category: 'Meal',
+      start: '18:00',
+      end: '19:00',
+      recurrence: 'daily',
+      startDate: '2026-12-26',
+      fixed: true,
+    }),
+  ];
+  const updated = generateStudentPlan(state, AW4_MOCK_CURRICULUM, '2026-12-26', 21);
+  assert.equal(updated.tasks.length, originalCount);
+  assert.ok(
+    updated.tasks.every((task) => task.end <= '18:00' || task.start >= '19:00')
+  );
+  assert.doesNotThrow(() =>
+    sanitiseStudentState({ ...state, tasks: updated.tasks })
+  );
+});
+
+test('subject selection balances across subjects regardless of unit count and honours excluded units and exams', () => {
+  const state = defaultStudentState();
+  state.profile.subjects = ['Biology', 'Computer Science'];
+  state.profile.excludedUnitIds = ['computer-science-1'];
+  state.exams = [
+    {
+      subject: 'physics ',
+      paper: 'P1',
+      date: '2027-01-10',
+      time: '09:00',
+      duration: 90,
+    },
+    {
+      subject: ' biology ',
+      paper: 'P1',
+      date: '2026-12-28',
+      time: '17:00',
+      duration: 90,
+    },
+  ];
+  state.settings.preferredStart = '16:30';
+  state.settings.preferredEnd = '21:30';
+  const plan = generateStudentPlan(state, AW4_MOCK_CURRICULUM, '2026-12-26', 14);
+  const bioCount = plan.tasks.filter((task) => task.subject === 'Biology').length;
+  const csCount = plan.tasks.filter(
+    (task) => task.subject === 'Computer Science'
+  ).length;
+  assert.ok(bioCount >= 10);
+  assert.ok(csCount >= 10);
+  assert.equal(
+    plan.tasks.some((task) => task.unitId === 'computer-science-1'),
+    false
+  );
+  const examDayTasks = plan.tasks.filter((task) => task.date === '2026-12-28');
+  assert.ok(
+    examDayTasks.every((task) => task.end <= '17:00' || task.start >= '18:30')
+  );
+  const sanitised = sanitiseStudentState({
+    ...state,
+    tasks: plan.tasks,
+    scheduleWarning: 'Sample warning',
+  });
+  assert.equal(sanitised.exams[0].duration, 90);
+  assert.equal(sanitised.scheduleWarning, 'Sample warning');
+});
+
+test('exam updates displace conflicting unfinished generated tasks and invalid from date falls back safely', () => {
+  const state = defaultStudentState();
+  state.profile.subjects = ['History'];
+  state.settings.preferredStart = '16:00';
+  state.settings.preferredEnd = '20:00';
+  state.tasks = [
+    {
+      id: 'exam-conflict',
+      date: '2026-12-28',
+      start: '16:00',
+      end: '16:45',
+      duration: 45,
+      subject: 'History',
+      title: 'History revision',
+      completed: false,
+      generated: true,
+    },
+  ];
+  state.exams = [
+    {
+      subject: 'History',
+      date: '2026-12-28',
+      time: '16:00',
+      duration: 90,
+    },
+  ];
+  const plan = generateStudentPlan(state, AW4_MOCK_CURRICULUM, '2026-12-28', 1);
+  const moved = plan.tasks.find((task) => task.id === 'exam-conflict');
+  assert.ok(moved);
+  assert.ok(moved.start >= '17:30');
+  assert.doesNotThrow(() =>
+    generateStudentPlan(state, AW4_MOCK_CURRICULUM, '', 1)
+  );
+});
+
+test('timetable generation stays isolated between students', () => {
+  const first = defaultStudentState();
+  first.profile.subjects = ['History'];
+  first.commitments = [
+    validateCommitment({
+      name: 'First student tuition',
+      start: '16:30',
+      end: '18:00',
+      recurrence: 'daily',
+      startDate: '2026-12-26',
+      fixed: true,
+    }),
+  ];
+  const second = defaultStudentState();
+  second.profile.subjects = ['Biology'];
+  const firstPlan = generateStudentPlan(
+    first,
+    AW4_MOCK_CURRICULUM,
+    '2026-12-26',
+    2
+  );
+  const secondPlan = generateStudentPlan(
+    second,
+    AW4_MOCK_CURRICULUM,
+    '2026-12-26',
+    2
+  );
+  assert.ok(firstPlan.tasks.every((task) => task.start >= '18:00'));
+  assert.ok(secondPlan.tasks.some((task) => task.start === '16:30'));
+  assert.ok(secondPlan.tasks.every((task) => task.subject === 'Biology'));
+});

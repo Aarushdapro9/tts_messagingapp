@@ -47,7 +47,8 @@ const categories = [
   'Sleep',
   'Other',
 ];
-const iso = (date) => date.toISOString().slice(0, 10);
+const iso = (date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 const today = () => iso(new Date());
 const addDays = (date, amount) => {
   const next = new Date(`${date}T12:00:00`);
@@ -331,7 +332,10 @@ function CommitmentForm({ curriculum, initial, onSubmit, onCancel }) {
       className="study-commitment-form"
       onSubmit={(event) => {
         event.preventDefault();
-        onSubmit(draft);
+        onSubmit({
+          ...draft,
+          date: recurring ? '' : draft.date,
+        });
       }}
     >
       <h2>{initial.id ? 'Edit commitment' : 'Add a commitment'}</h2>
@@ -400,7 +404,17 @@ function CommitmentForm({ curriculum, initial, onSubmit, onCancel }) {
           Repeat
           <select
             value={draft.recurrence}
-            onChange={(event) => update('recurrence', event.target.value)}
+            onChange={(event) => {
+              const recurrence = event.target.value;
+              setDraft((current) => ({
+                ...current,
+                recurrence,
+                date:
+                  recurrence === 'once'
+                    ? current.date || current.startDate || today()
+                    : '',
+              }));
+            }}
           >
             <option value="once">One time</option>
             <option value="daily">Daily</option>
@@ -574,9 +588,10 @@ function Calendar({
         Math.floor(
           (Date.parse(`${date}T00:00:00Z`) -
             Date.parse(`${commitment.startDate}T00:00:00Z`)) /
-            86400000
+            86400000 /
+            7
         ) %
-          14 ===
+          2 ===
         0
       );
     return true;
@@ -869,7 +884,8 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
       setState(response.state);
       setEditing(null);
       setMessage(
-        'Commitment saved. Unfinished work was rescheduled without touching completed sessions.'
+        response.state.scheduleWarning ||
+          'Commitment saved. Unfinished work was rescheduled without touching completed sessions.'
       );
     } catch (error) {
       setMessage(error.response?.data?.message || error.message);
@@ -1533,6 +1549,7 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
                   <label>
                     Subject
                     <input
+                      list="study-curriculum-subjects"
                       value={examDraft.subject}
                       onChange={(event) =>
                         setExamDraft({
@@ -1541,6 +1558,11 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
                         })
                       }
                     />
+                    <datalist id="study-curriculum-subjects">
+                      {(curriculum?.subjects || []).map((entry) => (
+                        <option key={entry.subject} value={entry.subject} />
+                      ))}
+                    </datalist>
                   </label>
                   <label>
                     Paper or assessment

@@ -79,3 +79,92 @@ test('Quest 9 keeps Science Revision progress when a study plan is regenerated',
   assert.deepEqual(regenerated.scienceProgress, state.scienceProgress);
   assert.doesNotThrow(() => validateQuestState(regenerated));
 });
+
+test('Quest 9 regeneration preserves historical schedules when holiday dates move and clamps settings', () => {
+  const state = generateQuestState();
+  const pastHoliday = state.quests.find((item) => item.date === '2026-12-13' && !item.fixed);
+  completeQuest(state, pastHoliday.id, true);
+  const regenerated = regenerateFutureQuestPlan(
+    state,
+    { holidayStart: '2026-12-20', ankiMinutes: 999, weekendStart: '09:00' },
+    '2026-12-26'
+  );
+  assert.equal(regenerated.settings.ankiMinutes, 30);
+  assert.equal(regenerated.settings.weekendStart, '18:00');
+  assert.equal(
+    regenerated.quests.find((item) => item.id === pastHoliday.id).completed,
+    true
+  );
+  assert.doesNotThrow(() => validateQuestState(regenerated));
+});
+
+test('Quest 9 blocks exam windows during extended holidays and preserves non-overlapping custom quests', () => {
+  const extended = generateQuestState({
+    holidayStart: '2026-12-13',
+    holidayEnd: '2027-01-25',
+    intensity: 'intensive',
+  });
+  const examDayQuests = extended.quests.filter(
+    (item) => item.date === '2027-01-19' && !item.fixed
+  );
+  assert.ok(
+    examDayQuests.every(
+      (item) =>
+        (item.end <= '08:30' || item.start >= '10:30') &&
+        (item.end <= '13:30' || item.start >= '15:30')
+    )
+  );
+  assert.doesNotThrow(() => validateQuestState(extended));
+
+  const state = generateQuestState();
+  state.quests.push({
+    id: 'custom-1',
+    date: '2026-12-28',
+    start: '09:30',
+    end: '10:00',
+    duration: 30,
+    subject: 'Physics',
+    topic: 'Waves',
+    title: 'Custom catch-up',
+    instructions: ['Review'],
+    subtasks: [{ id: 's1', text: 'Review', completed: false }],
+    xp: 30,
+    completed: false,
+    skipped: false,
+    fixed: false,
+    custom: true,
+  });
+  const regenerated = regenerateFutureQuestPlan(state, {}, '2026-12-26');
+  assert.ok(regenerated.quests.some((item) => item.id === 'custom-1'));
+  assert.doesNotThrow(() => validateQuestState(regenerated));
+});
+
+test('Quest 9 honours edited exams in topic balancing and rejects invalid holiday ranges', () => {
+  const state = generateQuestState();
+  state.exams = state.exams.map((exam) => ({ ...exam, completed: true }));
+  state.exams.push({
+    id: 'custom-music-exam',
+    date: '2027-01-19',
+    title: 'Music Mock',
+    subject: 'Music',
+    start: '09:00',
+    completed: false,
+  });
+  const regenerated = regenerateFutureQuestPlan(state, {}, '2027-01-10');
+  const musicCount = regenerated.quests.filter(
+    (item) =>
+      item.date >= '2027-01-10' &&
+      item.date <= '2027-01-18' &&
+      item.subject === 'Music'
+  ).length;
+  assert.ok(musicCount >= 2);
+  assert.throws(
+    () =>
+      regenerateFutureQuestPlan(
+        state,
+        { holidayStart: '2027-01-10', holidayEnd: '2027-01-01' },
+        '2026-12-26'
+      ),
+    /Holiday end date cannot precede holiday start date/
+  );
+});

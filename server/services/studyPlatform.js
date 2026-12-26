@@ -573,7 +573,7 @@ export function validateCommitment(input = {}, id = input.id || randomUUID()) {
       .slice(0, 80),
     start,
     end,
-    date,
+    date: recurrence === 'once' ? date : '',
     recurrence,
     weekdays: recurrence === 'daily' ? [0, 1, 2, 3, 4, 5, 6] : weekdays,
     startDate,
@@ -606,7 +606,7 @@ export function occursOn(commitment, date, state) {
     commitment.profile !== profileForDate(state, date)
   )
     return false;
-  if (commitment.date && commitment.date !== date) return false;
+  if (commitment.recurrence === 'once') return commitment.date === date;
   if (
     date < commitment.startDate ||
     (commitment.endDate && date > commitment.endDate)
@@ -618,7 +618,6 @@ export function occursOn(commitment, date, state) {
     )
   )
     return false;
-  if (commitment.recurrence === 'once') return commitment.date === date;
   if (commitment.recurrence === 'daily') return true;
   if (!commitment.weekdays.includes(weekday(date))) return false;
   if (commitment.recurrence === 'fortnightly')
@@ -685,6 +684,23 @@ export function commitmentConflicts(state, candidate) {
   return conflicts;
 }
 
+const normalizeSubject = (value) =>
+  String(value || '')
+    .trim()
+    .toLowerCase();
+const examBlocksForDate = (state, date) =>
+  (state.exams || [])
+    .filter((exam) => exam && exam.date === date)
+    .map((exam) => {
+      const start = minutes(exam.time);
+      if (!Number.isFinite(start)) return null;
+      return {
+        start,
+        end: Math.min(1440, start + clamp(exam.duration, 15, 480, 120)),
+      };
+    })
+    .filter(Boolean);
+
 function availableSlots(state, date) {
   const start = minutes(state.settings.preferredStart);
   const end = minutes(state.settings.preferredEnd);
@@ -695,18 +711,18 @@ function availableSlots(state, date) {
         .filter((task) => task.date === date)
         .map((task) => ({ start: minutes(task.start), end: minutes(task.end) }))
     )
-    .concat(
-      (state.exams || [])
-        .filter((exam) => exam.date === date)
-        .map((exam) => ({
-          start: minutes(exam.time),
-          end: minutes(exam.time) + (Number(exam.duration) || 120),
-        }))
+    .concat(examBlocksForDate(state, date))
+    .filter(
+      (item) =>
+        Number.isFinite(item.start) &&
+        Number.isFinite(item.end) &&
+        item.end > item.start
     )
     .sort((a, b) => a.start - b.start);
   const slots = [];
   let cursor = start;
   for (const item of blocked) {
+    if (cursor >= end) break;
     if (item.start > cursor && item.start - cursor >= 20)
       slots.push({ start: cursor, end: Math.min(item.start, end) });
     cursor = Math.max(cursor, item.end);
@@ -721,40 +737,98 @@ export function generateStudentPlan(
   from = today(),
   days = 21
 ) {
-  const selected = state.profile.subjects
-    .flatMap((subject) =>
-      (
-        curriculum.subjects.find((entry) => entry.subject === subject)?.units ||
-        []
-      ).map((unit) => ({ ...unit, subject }))
-    )
-    .filter((unit) => !state.profile.excludedUnitIds?.includes(unit.id));
-  if (!selected.length)
+  const startDate = /^\d{4}-\d{2}-\d{2}$/.test(String(from || ''))
+    ? from
+    : today();
+  const excludedIds = new Set(
+    Array.isArray(state.profile?.excludedUnitIds)
+      ? state.profile.excludedUnitIds
+      : []
+  );
+  const subjectList = Array.isArray(state.profile?.subjects)
+    ? [...new Set(state.profile.subjects)]
+    : [];
+  const curriculumSubjects = Array.isArray(curriculum?.subjects)
+    ? curriculum.subjects
+    : [];
+  const subjectGroups = subjectList
+    .map((subject) => {
+      const unitsForSubject = (
+        curriculumSubjects.find(
+          (entry) => normalizeSubject(entry.subject) === normalizeSubject(subject)
+        )?.units || []
+      )
+        .filter((unit) => unit && !excludedIds.has(unit.id))
+        .map((unit) => ({ ...unit, subject }));
+      return { subject, units: unitsForSubject };
+    })
+    .filter((group) => group.units.length > 0);
+  if (!subjectGroups.length)
     return {
       tasks: state.tasks || [],
       warning:
         'Choose at least one subject and unit before generating a timetable.',
     };
-  // Keep completed, past and still-valid future work. A commitment update only
-  // moves affected unfinished work; it never silently deletes the rest.
+  // Keep completed, past and still-valid future work. A commitment or exam
+  // update only moves affected unfinished work; it never silently deletes the rest.
   const displaced = [];
   const taskList = state.tasks.filter((task) => {
-    if (task.completed || task.fixed || task.date < from || !task.generated)
+    if (task.completed || task.fixed || task.date < startDate || !task.generated)
       return true;
-    const conflict = commitmentOccurrences(state, task.date, false).some(
-      (commitment) =>
-        overlaps(
-          { start: minutes(task.start), end: minutes(task.end) },
-          { start: commitment.blockedStart, end: commitment.blockedEnd }
-        )
+    const taskRange = { start: minutes(task.start), end: minutes(task.end) };
+    const commitmentConflict = commitmentOccurrences(
+      state,
+      task.date,
+      false
+    ).some((commitment) =>
+      overlaps(taskRange, {
+        start: commitment.blockedStart,
+        end: commitment.blockedEnd,
+      })
     );
-    if (conflict) displaced.push(task);
-    return !conflict;
+    const examConflict = examBlocksForDate(state, task.date).some((exam) =>
+      overlaps(taskRange, exam)
+    );
+    if (commitmentConflict || examConflict) {
+      displaced.push(task);
+      return false;
+    }
+    return true;
   });
   const generated = [];
-  let cursor = taskList.filter((task) => task.generated).length;
-  for (let index = 0; index < days; index += 1) {
-    const date = addDays(from, index);
+  const maxDaily = clamp(state.settings?.maximumDailyMinutes, 20, 600, 120);
+  const existingGeneratedCount = taskList.filter((task) => task.generated).length;
+  let subjectCursor = existingGeneratedCount;
+  const unitCursors = new Map();
+  for (const task of taskList) {
+    if (task.generated && task.subject) {
+      const key = normalizeSubject(task.subject);
+      unitCursors.set(key, (unitCursors.get(key) || 0) + 1);
+    }
+  }
+  const pickNextUnit = (date) => {
+    const upcomingSubjects = new Set(
+      (state.exams || [])
+        .filter((exam) => exam && exam.date >= date && exam.date <= addDays(date, 14))
+        .map((exam) => normalizeSubject(exam.subject))
+    );
+    const urgentGroups = subjectGroups.filter((group) =>
+      upcomingSubjects.has(normalizeSubject(group.subject))
+    );
+    const pool =
+      urgentGroups.length && subjectCursor % 2 === 0
+        ? urgentGroups
+        : subjectGroups;
+    const group = pool[subjectCursor++ % pool.length];
+    const key = normalizeSubject(group.subject);
+    const unitIndex = unitCursors.get(key) || 0;
+    unitCursors.set(key, unitIndex + 1);
+    return group.units[unitIndex % group.units.length];
+  };
+  const maxDisplacedHorizon = Math.max(days, 180);
+  for (let index = 0; index < maxDisplacedHorizon; index += 1) {
+    if (index >= days && !displaced.length) break;
+    const date = addDays(startDate, index);
     let dailyMinutes = taskList
       .concat(generated)
       .filter((task) => task.date === date)
@@ -765,49 +839,54 @@ export function generateStudentPlan(
     );
     for (const slot of slots) {
       let slotStart = slot.start;
-      while (slot.end - slotStart >= 20) {
-        if (dailyMinutes >= state.settings.maximumDailyMinutes) break;
-        const pending = displaced[0];
-        const duration = Math.min(
-          pending ? pending.duration : 45,
-          slot.end - slotStart,
-          state.settings.maximumDailyMinutes - dailyMinutes
+      while (slot.end - slotStart >= 1) {
+        if (dailyMinutes >= maxDaily) break;
+        const maxDuration = Math.min(slot.end - slotStart, maxDaily - dailyMinutes);
+        const displacedIndex = displaced.findIndex(
+          (item) => Number(item.duration) <= maxDuration
         );
+        if (displacedIndex >= 0) {
+          const pending = displaced.splice(displacedIndex, 1)[0];
+          const duration = Number(pending.duration);
+          generated.push({
+            ...pending,
+            date,
+            start: time(slotStart),
+            end: time(slotStart + duration),
+            duration,
+            completed: false,
+            fixed: false,
+            generated: true,
+          });
+          dailyMinutes += duration;
+          slotStart += duration;
+          continue;
+        }
+        if (index >= days) break;
+        if (slot.end - slotStart < 20) break;
+        const duration = Math.min(45, maxDuration);
         if (duration < 20) break;
-        if (pending && duration < pending.duration) break;
-        const upcoming = (state.exams || []).filter(
-          (exam) => exam.date >= date && exam.date <= addDays(date, 14)
-        );
-        const urgent = selected.filter((unit) =>
-          upcoming.some((exam) => exam.subject === unit.subject)
-        );
-        const choices = urgent.length && cursor % 2 === 0 ? urgent : selected;
-        const unit = choices[cursor++ % choices.length];
+        const unit = pickNextUnit(date);
         generated.push({
-          ...(pending || {}),
-          id: pending?.id || `study-${date}-${slotStart}-${unit.id}`,
+          id: `study-${date}-${slotStart}-${unit.id}`,
           date,
           start: time(slotStart),
           end: time(slotStart + duration),
           duration,
-          subject: pending?.subject || unit.subject,
-          unitId: pending?.unitId || unit.id,
-          unit: pending?.unit || unit.name,
-          title: pending?.title || `${unit.subject}: ${unit.name}`,
-          objective:
-            pending?.objective ||
-            `Retrieve and apply key knowledge from ${unit.name}.`,
+          subject: unit.subject,
+          unitId: unit.id,
+          unit: unit.name,
+          title: `${unit.subject}: ${unit.name}`,
+          objective: `Retrieve and apply key knowledge from ${unit.name}.`,
           activity:
-            pending?.activity ||
-            (unit.subject === 'Science'
+            unit.subject === 'Science'
               ? 'Use Science Revision Centre practice.'
-              : `Active recall, then timed practice for ${unit.name}.`),
-          priority: pending?.priority ?? 3,
+              : `Active recall, then timed practice for ${unit.name}.`,
+          priority: 3,
           completed: false,
           fixed: false,
           generated: true,
         });
-        if (pending) displaced.shift();
         dailyMinutes += duration;
         slotStart += duration;
       }
@@ -822,7 +901,7 @@ export function generateStudentPlan(
     warning:
       generated.length ||
       taskList.some(
-        (task) => task.generated && !task.completed && task.date >= from
+        (task) => task.generated && !task.completed && task.date >= startDate
       )
         ? ''
         : 'There is not enough free time inside the selected availability. Adjust commitments, maximum daily minutes, or availability.',
@@ -833,6 +912,14 @@ export function sanitiseStudentState(input = {}) {
   const next = defaultStudentState();
   next.onboardingComplete = Boolean(input.onboardingComplete);
   next.profile = { ...next.profile, ...(input.profile || {}) };
+  next.profile.subjects = Array.isArray(next.profile.subjects)
+    ? next.profile.subjects
+    : [];
+  if (input.profile?.excludedUnitIds !== undefined) {
+    next.profile.excludedUnitIds = Array.isArray(input.profile.excludedUnitIds)
+      ? input.profile.excludedUnitIds.map((id) => String(id)).filter(Boolean)
+      : [];
+  }
   next.settings = { ...next.settings, ...(input.settings || {}) };
   next.settings.maximumDailyMinutes = clamp(
     next.settings.maximumDailyMinutes,
@@ -909,6 +996,7 @@ export function sanitiseStudentState(input = {}) {
       paper: String(exam.paper || '').slice(0, 80),
       date: exam.date,
       time: Number.isFinite(minutes(exam.time)) ? exam.time : '09:00',
+      duration: clamp(exam.duration, 15, 480, 120),
     }))
     .slice(0, 100);
   next.resources = (Array.isArray(input.resources) ? input.resources : [])
@@ -956,6 +1044,9 @@ export function sanitiseStudentState(input = {}) {
         : {},
   };
   next.progress = { ...next.progress, ...(input.progress || {}) };
+  if (typeof input.scheduleWarning === 'string' && input.scheduleWarning) {
+    next.scheduleWarning = input.scheduleWarning.slice(0, 400);
+  }
   next.updatedAt = new Date().toISOString();
   for (const task of next.tasks.filter((task) => !task.completed))
     for (const commitment of commitmentOccurrences(next, task.date, false))
