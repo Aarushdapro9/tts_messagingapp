@@ -629,7 +629,7 @@ function CommitmentForm({ curriculum, initial, onSubmit, onCancel }) {
   );
 }
 
-function Calendar({
+export function Calendar({
   state,
   view,
   anchor,
@@ -656,7 +656,6 @@ function Calendar({
       )?.type || 'normal';
     if (commitment.profile !== 'normal' && commitment.profile !== profile)
       return false;
-    if (commitment.recurrence === 'once') return commitment.date === date;
     if (
       date < commitment.startDate ||
       (commitment.endDate && date > commitment.endDate)
@@ -668,6 +667,7 @@ function Calendar({
       )
     )
       return false;
+    if (commitment.recurrence === 'once') return commitment.date === date;
     if (commitment.recurrence === 'daily') return true;
     const weekday = new Date(`${date}T12:00:00`).getDay();
     if (!commitment.weekdays.includes(weekday)) return false;
@@ -684,6 +684,11 @@ function Calendar({
       );
     return true;
   };
+  const hasEvents = dates.some((date) =>
+    state.tasks.some((item) => item.date === date) ||
+    state.commitments.some((item) => occurred(item, date)) ||
+    (state.exams || []).some((item) => item.date === date)
+  );
   return (
     <>
       <div className="study-calendar-tools">
@@ -717,6 +722,7 @@ function Calendar({
           Later →
         </button>
       </div>
+      {!hasEvents && <p role="status">No revision sessions, commitments or exams in this view. Use Today or Later to check another date; new revision is generated from today onwards.</p>}
       <div className={`study-calendar ${view}`}>
         {dates.map((date) => (
           <section
@@ -726,6 +732,11 @@ function Calendar({
             onDrop={() => onTaskDrop?.(date)}
           >
             <header>{formatDay(date)}</header>
+            {(state.exams || []).filter((item) => item.date === date).map((item) => (
+              <div key={item.id} className="study-event exam">
+                <b>{item.time}</b>{item.subject} · {item.paper || 'Exam'}<small>exam · {item.duration || 120} min</small>
+              </div>
+            ))}
             {state.commitments
               .filter((item) => occurred(item, date))
               .map((item) => (
@@ -1019,6 +1030,7 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
     try {
       const response = await regenerateStudyTimetable(today());
       acceptServerState(response.state);
+      setAnchor(today());
       setMessage(
         response.state.scheduleWarning ||
           'Timetable regenerated around protected commitments.'

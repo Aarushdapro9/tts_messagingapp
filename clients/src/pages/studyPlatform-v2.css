@@ -364,7 +364,7 @@
 .study-workspace.v2 .study-calendar {
   border: 1px solid var(--q9-border);
   border-radius: 11px;
-  overflow: hidden;
+  overflow-x: auto;
   background: var(--q9-panel);
 }
 .study-workspace.v2 .study-day {
@@ -389,6 +389,11 @@
   background: #242832;
   border-color: #30343e;
   border-left: 3px solid var(--event-color);
+}
+.study-workspace.v2 .study-event.exam {
+  border-left-color: #e7ae52;
+  background: rgba(231, 174, 82, 0.16);
+  cursor: default;
 }
 .study-workspace.v2 .study-list-item {
   border-color: var(--q9-border);
