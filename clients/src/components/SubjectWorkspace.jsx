@@ -9,6 +9,8 @@ import CSExtra from '../revision/CSExtra.jsx';
 import HistoryPractice from '../revision/HistoryPractice.jsx';
 import GeographyWorkspace from '../revision/GeographyWorkspace.jsx';
 import BusinessWorkspace from '../revision/BusinessWorkspace.jsx';
+import EnglishLanguageWorkspace from '../revision/EnglishLanguageWorkspace.jsx';
+import FurtherMathPractice from '../revision/FurtherMathPractice.jsx';
 import TopicPractice from '../revision/TopicPractice.jsx';
 import { COMPUTER_SCIENCE_TOPICS } from '../revision/CSContent.mjs';
 import { historyExtraNotes, historyExtraQuestions, historyExtraTimeline } from '../revision/historyExtra.mjs';
@@ -388,6 +390,10 @@ export default function SubjectWorkspace({
         <GeographyWorkspace />
       ) : subject === 'Business' ? (
         <BusinessWorkspace />
+      ) : subject === 'English Language' ? (
+        <EnglishLanguageWorkspace />
+      ) : subject === 'Further Mathematics' ? (
+        <FurtherMathPractice />
       ) : (
         <section>
           <h3>Practice coming later</h3>

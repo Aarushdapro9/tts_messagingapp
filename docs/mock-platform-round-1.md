@@ -29,6 +29,7 @@ The wider platform mission remains incomplete. Only the History timed session pe
 - [x] Added 60 original History questions, 12 revision notes and 21 timeline entries; indicative points are not official mark schemes. The timed activity uses the first 24 questions.
 - [x] Added seven Geography topic summaries, 14 original multiple-choice questions and seven written prompts. Geography responses are not yet saved.
 - [x] Added seven Business topic summaries, 15 original multiple-choice questions, seven written prompts and three worked calculation exercises. Business responses are not yet saved.
+- [x] Added two original English Language passages, four reading questions and six written activities; added generated Further Mathematics exercises. These are introductory practice, not complete or verified exam coverage, and answers are not yet saved.
 - [x] Added mathematics and computer-science generators, truth tables and trace exercises, opt-in verified exam entries and account-scoped topic self-assessment.
 - [x] Added Computer Science notes, 39 original multiple-choice questions and 13 written prompts across 13 broad topic areas. These responses are not yet saved.
 - [x] Added History timed practice with navigation, flags, written self-assessment and an account-scoped saved session. Last-edit persistence on browser shutdown is best-effort; this is not a verified official mock or a complete History bank.
@@ -41,8 +42,8 @@ The wider platform mission remains incomplete. Only the History timed session pe
 
 ## Checkpoint verification
 - Backend suite: 68 tests passed, including isolated student topic, exam and History-session persistence checks.
-- Revision data and logic: 20 tests passed; these include structural checks and selected calculations, not a comprehensive examination of every statement.
-- React component checks: three History persistence interactions and one onboarding sequence passed in jsdom.
+- Revision data and logic: 24 tests passed; these include structural checks and selected calculations, not a comprehensive examination of every statement.
+- React component checks: three History persistence interactions, one onboarding sequence and one English Language interaction passed in jsdom.
 - Production frontend build passed after the latest integration.
 - Actual desktop/mobile/iPad browser screenshots and authenticated end-to-end checks remain outstanding. The local frontend-start command was rejected by the execution environment's policy.
 - An independent reviewer checked the Business, Geography and Computer Science answer keys; full independent curriculum and History accuracy review is still outstanding.

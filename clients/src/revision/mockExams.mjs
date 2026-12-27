@@ -1,6 +1,18 @@
 // School-provided January 2027 timetable, visually checked against the table.
 // Students opt in to individual papers; no exams are added automatically.
 export const verifiedMockExams = Object.freeze([
+  { id: 'aw4-french-1', subject: 'French', paper: 'Paper 1 (listening)', date: '2027-02-03', time: '11:30', duration: 45 },
+  { id: 'aw4-french-2', subject: 'French', paper: 'Paper 2', date: '2027-01-20', time: '08:30', duration: 105 },
+  { id: 'aw4-spanish-1', subject: 'Spanish', paper: 'Paper 1 (listening)', date: '2027-02-03', time: '10:00', duration: 45 },
+  { id: 'aw4-spanish-2', subject: 'Spanish', paper: 'Paper 2', date: '2027-01-20', time: '08:30', duration: 105 },
+  { id: 'aw4-psychology-1', subject: 'Psychology', paper: 'Paper 1', date: '2027-01-22', time: '13:30', duration: 90 },
+  { id: 'aw4-psychology-2', subject: 'Psychology', paper: 'Paper 2', date: '2027-01-28', time: '11:30', duration: 80 },
+  { id: 'aw4-latin-1', subject: 'Latin', paper: 'Paper 1', date: '2027-01-20', time: '08:30', duration: 90 },
+  { id: 'aw4-latin-2', subject: 'Latin', paper: 'Paper 2', date: '2027-01-26', time: '11:30', duration: 60 },
+  { id: 'aw4-latin-3', subject: 'Latin', paper: 'Paper 3', date: '2027-01-29', time: '14:00', duration: 60 },
+  { id: 'aw4-music', subject: 'Music', paper: 'Music assessment', date: '2027-02-01', time: '11:30', duration: 75 },
+  { id: 'aw4-drama', subject: 'Drama', paper: 'Drama assessment', date: '2027-01-27', time: '08:30', duration: 120 },
+  { id: 'aw4-design-technology', subject: 'Design and Technology', paper: 'Written assessment', date: '2027-02-01', time: '08:30', duration: 120 },
   {
     id: 'aw4-english-language',
     subject: 'English Language',
