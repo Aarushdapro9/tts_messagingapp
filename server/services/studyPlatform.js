@@ -342,6 +342,7 @@ const defaultPlatformSettings = () => ({
 export const createStudyPlatform = () => ({
   version: 2,
   registrationOpen: true,
+  approvalRequired: true,
   betaCapacity: 5,
   curriculum: AW4_MOCK_CURRICULUM,
   memberships: [],

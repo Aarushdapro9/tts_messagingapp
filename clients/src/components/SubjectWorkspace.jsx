@@ -6,6 +6,7 @@ import {
 } from '../revision/practice.mjs';
 import { ComputerSciencePractice, MathsPractice } from '../revision/tools.jsx';
 import CSExtra from '../revision/CSExtra.jsx';
+import CSStudyResources from '../revision/CSStudyResources.jsx';
 import HistoryPractice from '../revision/HistoryPractice.jsx';
 import GeographyWorkspace from '../revision/GeographyWorkspace.jsx';
 import BusinessWorkspace from '../revision/BusinessWorkspace.jsx';
@@ -13,6 +14,7 @@ import EnglishLanguageWorkspace from '../revision/EnglishLanguageWorkspace.jsx';
 import FurtherMathPractice from '../revision/FurtherMathPractice.jsx';
 import TopicPractice from '../revision/TopicPractice.jsx';
 import { COMPUTER_SCIENCE_TOPICS } from '../revision/CSContent.mjs';
+import { withAdditionalCSQuestions } from '../revision/CSAdditional.mjs';
 import { historyExtraNotes, historyExtraQuestions, historyExtraTimeline } from '../revision/historyExtra.mjs';
 import { curriculumNotes } from '../revision/curriculumNotes.mjs';
 import {
@@ -253,6 +255,17 @@ function HistoryTools() {
   );
 }
 
+export function ComputerScienceWorkspace() {
+  return <div className="revision-workspace">
+    <section className="revision-tool"><h3>Cambridge IGCSE Computer Science (0478)</h3><p>Original practice for the 2026–2028 syllabus. Paper 1 covers computer systems; Paper 2 covers algorithms, programming and logic. These questions are not official past papers.</p><a href="https://www.cambridgeinternational.org/Images/697167-2026-2028-syllabus.pdf" target="_blank" rel="noreferrer">View the official syllabus</a></section>
+    <CSStudyResources />
+    <ComputerScienceTools />
+    <ComputerSciencePractice />
+    <CSExtra />
+    <TopicPractice title="Computer Science topics" topics={withAdditionalCSQuestions(COMPUTER_SCIENCE_TOPICS)} />
+  </div>;
+}
+
 export default function SubjectWorkspace({
   subject,
   curriculum,
@@ -375,12 +388,7 @@ export default function SubjectWorkspace({
           <HistoryTools />
         </>
       ) : subject === 'Computer Science' ? (
-        <>
-          <ComputerScienceTools />
-          <ComputerSciencePractice />
-            <CSExtra />
-          <TopicPractice title="Computer Science topics" topics={COMPUTER_SCIENCE_TOPICS} />
-        </>
+        <ComputerScienceWorkspace />
       ) : subject === 'Mathematics' ? (
         <>
           <MathsTools />

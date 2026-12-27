@@ -1,5 +1,8 @@
 import { getDatabase, updateDatabase } from '../storage/store.js';
 import { randomUUID } from 'crypto';
+import { access } from 'node:fs/promises';
+import { csPresentations, csPresentationPath } from '../services/csPresentations.js';
+import { updateRecallCard } from '../services/csRecall.js';
 import { isOwnerEmail } from '../middleware/user.js';
 import {
   AW4_MOCK_CURRICULUM,
@@ -84,6 +87,49 @@ function membershipOrThrow(platform, userId, email = '') {
   return membership;
 }
 
+export const getCsPresentations = async (req, res) => {
+  try {
+    membershipOrThrow(studyPlatform(await getDatabase()), req.rootUserId, req.rootUser.email);
+    return res.json({ presentations: csPresentations });
+  } catch (error) { return res.status(error.status || 403).json({ message: error.message }); }
+};
+
+export const getCsPresentation = async (req, res) => {
+  try {
+    membershipOrThrow(studyPlatform(await getDatabase()), req.rootUserId, req.rootUser.email);
+    const file = csPresentationPath(req.params.id);
+    if (!file) return res.status(404).json({ message: 'Presentation not found.' });
+    try { await access(file); } catch (_) { return res.status(503).json({ message: 'This presentation has not been provisioned on this server.' }); }
+    res.set('Cache-Control', 'private, no-store');
+    return res.type('application/pdf').sendFile(file);
+  } catch (error) { return res.status(error.status || 403).json({ message: error.message }); }
+};
+
+export const getCsRecall = async (req, res) => {
+  try {
+    const platform = studyPlatform(await getDatabase());
+    membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
+    return res.json({ cards: platform.csRecallProgress?.[req.rootUserId] || {} });
+  } catch (error) { return res.status(error.status || 403).json({ message: error.message }); }
+};
+
+export const saveCsRecall = async (req, res) => {
+  try {
+    const id = String(req.params.id || '');
+    if (!/^(0|[1-9]\d{0,2})$/.test(id) || Number(id) > 103 || typeof req.body.remembered !== 'boolean') return res.status(400).json({ message: 'Invalid flashcard review.' });
+    const card = await updateDatabase((database) => {
+      const platform = studyPlatform(database);
+      membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
+      platform.csRecallProgress ||= {};
+      platform.csRecallProgress[req.rootUserId] ||= {};
+      const cards = platform.csRecallProgress[req.rootUserId];
+      cards[id] = updateRecallCard(cards[id], req.body.remembered);
+      return cards[id];
+    });
+    return res.json({ card });
+  } catch (error) { return res.status(error.status || 400).json({ message: error.message }); }
+};
+
 function safeStudentSummary(database, membership) {
   const user = database.users.find((item) => item._id === membership.userId);
   const state = studyPlatform(database).studentStates[membership.userId];
@@ -114,6 +160,7 @@ export const getStudyPublic = async (_req, res) => {
     const platform = studyPlatform(database);
     return res.json({
       registrationOpen: platform.registrationOpen !== false,
+      approvalRequired: platform.approvalRequired !== false,
       betaCapacity: betaCapacity(platform.betaCapacity),
       approvedCount: approvedMemberCount(platform),
       plans: publicPlans(platform).filter((plan) => plan.enabled),
@@ -135,6 +182,7 @@ export const getStudyStatus = async (req, res) => {
     return res.json({
       owner: isOwnerEmail(req.rootUser.email),
       registrationOpen: platform.registrationOpen !== false,
+      approvalRequired: platform.approvalRequired !== false,
       betaCapacity: betaCapacity(platform.betaCapacity),
       approvedCount: approvedMemberCount(platform),
       membership: isOwnerEmail(req.rootUser.email)
@@ -166,7 +214,15 @@ export const requestStudyAccess = async (req, res) => {
         !isOwnerEmail(req.rootUser.email)
       )
         throw new Error('Study Platform applications are currently closed.');
+      const existing = membershipFor(platform, req.rootUserId);
+      if (!existing && platform.approvalRequired === false &&
+          approvedMemberCount(platform) >= betaCapacity(platform.betaCapacity))
+        throw new Error(`The private beta is full (${betaCapacity(platform.betaCapacity)} approved students).`);
       const membership = requestStudyMembership(platform, req.rootUserId);
+      if (!existing && platform.approvalRequired === false) {
+        membership.status = 'approved';
+        membership.reviewedAt = new Date().toISOString();
+      }
       return { membership, platform };
     });
     return res.status(201).json({
@@ -612,6 +668,7 @@ export const getStudyAdminOverview = async (req, res) => {
     const overview = {
       settings: {
         registrationOpen: platform.registrationOpen !== false,
+        approvalRequired: platform.approvalRequired !== false,
         betaCapacity: betaCapacity(platform.betaCapacity),
         ...platform.settings,
       },
@@ -872,15 +929,14 @@ export const reviewStudyStudent = async (req, res) => {
 
 export const setStudyRegistration = async (req, res) => {
   try {
-    const registrationOpen = Boolean(req.body.registrationOpen);
-    const capacity = betaCapacity(req.body.betaCapacity);
-    await updateDatabase((database) => {
+    const result = await updateDatabase((database) => {
       const platform = studyPlatform(database);
-      platform.registrationOpen = registrationOpen;
-      platform.betaCapacity = capacity;
-      return platform;
+      if (typeof req.body.registrationOpen === 'boolean') platform.registrationOpen = req.body.registrationOpen;
+      if (typeof req.body.approvalRequired === 'boolean') platform.approvalRequired = req.body.approvalRequired;
+      if (req.body.betaCapacity !== undefined) platform.betaCapacity = betaCapacity(req.body.betaCapacity);
+      return { registrationOpen: platform.registrationOpen !== false, approvalRequired: platform.approvalRequired !== false, betaCapacity: betaCapacity(platform.betaCapacity) };
     });
-    return res.json({ registrationOpen, betaCapacity: capacity });
+    return res.json(result);
   } catch (error) {
     return res
       .status(400)

@@ -10,6 +10,10 @@ import {
   getStudyPublic,
   getStudyStatus,
   getStudyWorkspace,
+  getCsPresentations,
+  getCsPresentation,
+  getCsRecall,
+  saveCsRecall,
   grantStudyTestPlan,
   listStudyStudents,
   regenerateStudyTimetable,
@@ -30,6 +34,10 @@ router.get('/public', getStudyPublic);
 router.get('/status', Auth, getStudyStatus);
 router.post('/applications', Auth, requestStudyAccess);
 router.get('/workspace', Auth, getStudyWorkspace);
+router.get('/revision/computer-science/presentations', Auth, getCsPresentations);
+router.get('/revision/computer-science/presentations/:id', Auth, getCsPresentation);
+router.get('/revision/computer-science/recall', Auth, getCsRecall);
+router.put('/revision/computer-science/recall/:id', Auth, saveCsRecall);
 router.put('/workspace', Auth, saveStudyWorkspace);
 router.put('/revision/topics/:unitId', Auth, updateStudyTopicProgress);
 router.put('/revision/history/session', Auth, saveStudyHistorySession);

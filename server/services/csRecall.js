@@ -1,0 +1,9 @@
+const DAY = 24 * 60 * 60 * 1000;
+const intervals = [1, 3, 7, 14, 30];
+
+export function updateRecallCard(previous, remembered, now = Date.now()) {
+  if (typeof remembered !== 'boolean' || !Number.isFinite(now)) throw new Error('Invalid review.');
+  const previousLevel = Number.isInteger(previous?.level) ? Math.max(0, Math.min(5, previous.level)) : 0;
+  const level = remembered ? Math.min(previousLevel + 1, intervals.length) : 0;
+  return { level, needsReview: !remembered, reviewedAt: new Date(now).toISOString(), dueAt: new Date(now + (remembered ? intervals[level - 1] * DAY : 10 * 60 * 1000)).toISOString() };
+}

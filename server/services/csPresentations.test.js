@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { csPresentations, csPresentationPath } from './csPresentations.js';
+
+test('presentation library checks access and serves only allowed files', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'cs-documents-'));
+  process.env.CS_PRESENTATIONS_DIR = dir;
+  process.env.DATA_FILE = path.join(dir, 'db.json');
+  for (const key of ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'BLOB_READ_WRITE_TOKEN', 'BLOB_STORE_ID', 'VERCEL_OIDC_TOKEN']) delete process.env[key];
+  await writeFile(path.join(dir, '01.pdf'), '%PDF-1.4\n');
+  const { initializeStore, updateDatabase } = await import('../storage/store.js');
+  const { studyPlatform } = await import('./studyPlatform.js');
+  const { getCsPresentations, getCsPresentation, getCsRecall, saveCsRecall } = await import('../controllers/study.js');
+  await initializeStore();
+  await updateDatabase((db) => { studyPlatform(db).memberships.push({ userId: 'approved', status: 'approved' }, { userId: 'other', status: 'approved' }, { userId: 'blocked', status: 'suspended' }); });
+  const response = () => ({ code: 200, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; }, set(key, value) { this[key] = value; return this; }, type(value) { this.contentType = value; return this; }, sendFile(file) { this.file = file; return this; } });
+  const req = (id, file = '01') => ({ rootUserId: id, rootUser: { email: `${id}@example.invalid` }, params: { id: file } });
+  const blocked = response(); await getCsPresentation(req('blocked'), blocked); assert.equal(blocked.code, 403);
+  const list = response(); await getCsPresentations(req('approved'), list); assert.equal(list.body.presentations.length, 23);
+  const valid = response(); await getCsPresentation(req('approved'), valid); assert.equal(valid.file, path.join(dir, '01.pdf')); assert.equal(valid['Cache-Control'], 'private, no-store');
+  const invalid = response(); await getCsPresentation(req('approved', '../db.json'), invalid); assert.equal(invalid.code, 404);
+  const missing = response(); await getCsPresentation(req('approved', '02'), missing); assert.equal(missing.code, 503);
+  assert.equal(csPresentations.length, 23); assert.equal(csPresentationPath('../db.json'), null);
+  const review = response(); await saveCsRecall({ ...req('approved', '0'), body: { remembered: false } }, review); assert.equal(review.body.card.needsReview, true);
+  const saved = response(); await getCsRecall(req('approved'), saved); assert.equal(saved.body.cards['0'].needsReview, true);
+  const other = response(); await getCsRecall(req('other'), other); assert.deepEqual(other.body.cards, {});
+  const denied = response(); await getCsRecall(req('blocked'), denied); assert.equal(denied.code, 403);
+  const badReview = response(); await saveCsRecall({ ...req('approved', '104'), body: { remembered: true } }, badReview); assert.equal(badReview.code, 400);
+});

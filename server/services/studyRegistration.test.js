@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+test('study approval settings preserve restrictions and beta capacity', async () => {
+  process.env.DATA_FILE = path.join(await mkdtemp(path.join(os.tmpdir(), 'study-approval-')), 'db.json');
+  for (const key of ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'BLOB_READ_WRITE_TOKEN', 'BLOB_STORE_ID', 'VERCEL_OIDC_TOKEN']) delete process.env[key];
+  const { initializeStore, updateDatabase } = await import('../storage/store.js');
+  const { studyPlatform } = await import('./studyPlatform.js');
+  const { requestStudyAccess, setStudyRegistration, getStudyStatus } = await import('../controllers/study.js');
+  await initializeStore();
+  const response = () => ({ code: 200, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } });
+  const actor = (id) => ({ rootUserId: id, rootUser: { email: `${id}@example.invalid` }, body: {} });
+  const apply = async (id) => { const res = response(); await requestStudyAccess(actor(id), res); return res; };
+  const settings = async (body) => { const res = response(); await setStudyRegistration({ body }, res); return res; };
+  const status = response();
+  await getStudyStatus(actor('a'), status);
+  assert.equal(status.body.approvalRequired, true);
+  assert.equal((await apply('pending')).body.membership.status, 'pending');
+  assert.equal((await settings({ approvalRequired: false })).body.approvalRequired, false);
+  assert.equal((await apply('pending')).body.membership.status, 'pending');
+  assert.equal((await apply('one')).body.membership.status, 'approved');
+  await updateDatabase((db) => { const p = studyPlatform(db); p.memberships.push({ userId: 'blocked', status: 'suspended' }); });
+  assert.equal((await apply('blocked')).body.membership.status, 'suspended');
+  for (const id of ['two', 'three', 'four', 'five']) assert.equal((await apply(id)).body.membership.status, 'approved');
+  assert.equal((await apply('full')).code, 400);
+  await settings({ registrationOpen: false });
+  assert.equal((await apply('closed')).code, 400);
+  const restored = await settings({ registrationOpen: true, approvalRequired: true });
+  assert.equal(restored.body.betaCapacity, 5);
+  assert.equal((await apply('manual')).body.membership.status, 'pending');
+});
