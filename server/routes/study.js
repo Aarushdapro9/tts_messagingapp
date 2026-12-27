@@ -3,6 +3,7 @@ import { Auth } from '../middleware/user.js';
 import { StudyOwner, StudyRole } from '../middleware/studyAccess.js';
 import {
   addStudyCommitment,
+  addStudyExam,
   cancelStudyOccurrence,
   deleteStudyCommitment,
   getStudyAdminOverview,
@@ -15,10 +16,12 @@ import {
   requestStudyAccess,
   reviewStudyStudent,
   saveStudyWorkspace,
+  saveStudyHistorySession,
   setStudyRegistration,
   submitStudyFeedback,
   updateStudyAdminSettings,
   updateStudyCommitment,
+  updateStudyTopicProgress,
 } from '../controllers/study.js';
 
 const router = express.Router();
@@ -28,6 +31,9 @@ router.get('/status', Auth, getStudyStatus);
 router.post('/applications', Auth, requestStudyAccess);
 router.get('/workspace', Auth, getStudyWorkspace);
 router.put('/workspace', Auth, saveStudyWorkspace);
+router.put('/revision/topics/:unitId', Auth, updateStudyTopicProgress);
+router.put('/revision/history/session', Auth, saveStudyHistorySession);
+router.post('/exams', Auth, addStudyExam);
 router.post('/commitments', Auth, addStudyCommitment);
 router.put('/commitments/:commitmentId', Auth, updateStudyCommitment);
 router.delete('/commitments/:commitmentId', Auth, deleteStudyCommitment);

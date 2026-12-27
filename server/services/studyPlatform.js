@@ -7,6 +7,7 @@ import {
 const at = (hour, minute = 0) =>
   `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 const today = (now = new Date()) => now.toISOString().slice(0, 10);
+export const nextStudyUpdatedAt = (previous) => new Date(Math.max(Date.now(), (Date.parse(previous) || 0) + 1)).toISOString();
 const addDays = (date, amount) => {
   const value = new Date(`${date}T12:00:00Z`);
   value.setUTCDate(value.getUTCDate() + amount);
@@ -417,6 +418,7 @@ export function defaultStudentState() {
     tasks: [],
     exams: [],
     resources: [],
+    revisionProgress: { topics: {}, historySession: null },
     scienceProgress: defaultScienceProgress(),
     // Economics papers themselves remain in the browser's local storage, while
     // this lightweight evidence record is private to the authenticated student.
@@ -755,7 +757,8 @@ export function generateStudentPlan(
     .map((subject) => {
       const unitsForSubject = (
         curriculumSubjects.find(
-          (entry) => normalizeSubject(entry.subject) === normalizeSubject(subject)
+          (entry) =>
+            normalizeSubject(entry.subject) === normalizeSubject(subject)
         )?.units || []
       )
         .filter((unit) => unit && !excludedIds.has(unit.id))
@@ -773,7 +776,12 @@ export function generateStudentPlan(
   // update only moves affected unfinished work; it never silently deletes the rest.
   const displaced = [];
   const taskList = state.tasks.filter((task) => {
-    if (task.completed || task.fixed || task.date < startDate || !task.generated)
+    if (
+      task.completed ||
+      task.fixed ||
+      task.date < startDate ||
+      !task.generated
+    )
       return true;
     const taskRange = { start: minutes(task.start), end: minutes(task.end) };
     const commitmentConflict = commitmentOccurrences(
@@ -797,7 +805,9 @@ export function generateStudentPlan(
   });
   const generated = [];
   const maxDaily = clamp(state.settings?.maximumDailyMinutes, 20, 600, 120);
-  const existingGeneratedCount = taskList.filter((task) => task.generated).length;
+  const existingGeneratedCount = taskList.filter(
+    (task) => task.generated
+  ).length;
   let subjectCursor = existingGeneratedCount;
   const unitCursors = new Map();
   for (const task of taskList) {
@@ -809,7 +819,9 @@ export function generateStudentPlan(
   const pickNextUnit = (date) => {
     const upcomingSubjects = new Set(
       (state.exams || [])
-        .filter((exam) => exam && exam.date >= date && exam.date <= addDays(date, 14))
+        .filter(
+          (exam) => exam && exam.date >= date && exam.date <= addDays(date, 14)
+        )
         .map((exam) => normalizeSubject(exam.subject))
     );
     const urgentGroups = subjectGroups.filter((group) =>
@@ -841,7 +853,10 @@ export function generateStudentPlan(
       let slotStart = slot.start;
       while (slot.end - slotStart >= 1) {
         if (dailyMinutes >= maxDaily) break;
-        const maxDuration = Math.min(slot.end - slotStart, maxDaily - dailyMinutes);
+        const maxDuration = Math.min(
+          slot.end - slotStart,
+          maxDaily - dailyMinutes
+        );
         const displacedIndex = displaced.findIndex(
           (item) => Number(item.duration) <= maxDuration
         );
@@ -905,6 +920,24 @@ export function generateStudentPlan(
       )
         ? ''
         : 'There is not enough free time inside the selected availability. Adjust commitments, maximum daily minutes, or availability.',
+  };
+}
+
+export function sanitiseHistorySession(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  if (!Number.isSafeInteger(value.startedAt) || !Number.isSafeInteger(value.updatedAt) || value.updatedAt < value.startedAt) return null;
+  const validId = /^hist-(?:mcq|write)-[gcr]-0[1-4]$/;
+  const entries = (object) => object && typeof object === 'object' && !Array.isArray(object) ? Object.entries(object).filter(([id]) => validId.test(id)).slice(0, 24) : [];
+  const answers = entries(value.answers);
+  if (answers.some(([, answer]) => !(Number.isInteger(answer) && answer >= 0 && answer <= 3) && !(typeof answer === 'string' && answer.length <= 1500))) return null;
+  return {
+    startedAt: value.startedAt, updatedAt: value.updatedAt,
+    revision: Number.isSafeInteger(value.revision) && value.revision >= 0 ? value.revision : 0,
+    index: clamp(value.index, 0, 23, 0),
+    answers: Object.fromEntries(answers),
+    flags: Object.fromEntries(entries(value.flags).filter(([, flag]) => typeof flag === 'boolean')),
+    selfMarks: Object.fromEntries(entries(value.selfMarks).filter(([, mark]) => ['', 'secure', 'partial', 'review'].includes(mark))),
+    submitted: value.submitted === true, expired: value.expired === true,
   };
 }
 
@@ -1043,11 +1076,30 @@ export function sanitiseStudentState(input = {}) {
         ? { ...economics.dailyChallenges }
         : {},
   };
+  const topicProgress = input.revisionProgress?.topics;
+  next.revisionProgress = {
+    topics: Object.fromEntries(
+      Object.entries(
+        topicProgress &&
+          typeof topicProgress === 'object' &&
+          !Array.isArray(topicProgress)
+          ? topicProgress
+          : {}
+      )
+        .filter(
+          ([id, value]) =>
+            /^[a-z0-9-]{1,100}$/.test(id) &&
+            ['unstarted', 'learning', 'review'].includes(value)
+        )
+        .slice(0, 1000)
+    ),
+    historySession: sanitiseHistorySession(input.revisionProgress?.historySession),
+  };
   next.progress = { ...next.progress, ...(input.progress || {}) };
   if (typeof input.scheduleWarning === 'string' && input.scheduleWarning) {
     next.scheduleWarning = input.scheduleWarning.slice(0, 400);
   }
-  next.updatedAt = new Date().toISOString();
+  next.updatedAt = nextStudyUpdatedAt(input.updatedAt);
   for (const task of next.tasks.filter((task) => !task.completed))
     for (const commitment of commitmentOccurrences(next, task.date, false))
       if (

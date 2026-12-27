@@ -6,6 +6,7 @@ import {
   DEFAULT_STUDY_PLANS,
   STUDY_ADMIN_ROLES,
   commitmentConflicts,
+  commitmentOccurrences,
   defaultStudentState,
   entitlementFor,
   generateStudentPlan,
@@ -14,6 +15,7 @@ import {
   publicMembership,
   requestStudyMembership,
   sanitiseStudentState,
+  sanitiseHistorySession,
   studyPlatform,
   validateCommitment,
 } from '../services/studyPlatform.js';
@@ -219,6 +221,12 @@ export const saveStudyWorkspace = async (req, res) => {
     const state = await updateDatabase((database) => {
       const platform = studyPlatform(database);
       membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
+      const saved = platform.studentStates[req.rootUserId];
+      if (saved?.updatedAt && (!req.body.state?.updatedAt || req.body.state.updatedAt !== saved.updatedAt)) {
+        const error = new Error('Your study workspace changed on another device. Reload the page before saving again.');
+        error.status = 409;
+        throw error;
+      }
       const next = sanitiseStudentState(req.body.state || {});
       // Only units present in the school topic list may be scheduled.
       const subjects = new Set(
@@ -237,6 +245,152 @@ export const saveStudyWorkspace = async (req, res) => {
     return res
       .status(error.status || 400)
       .json({ message: error.message || 'Unable to save your timetable.' });
+  }
+};
+
+export const updateStudyTopicProgress = async (req, res) => {
+  try {
+    const unitId = String(req.params.unitId || '');
+    const value = req.body.status;
+    const state = await updateDatabase((database) => {
+      const platform = studyPlatform(database);
+      membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
+      const current =
+        platform.studentStates[req.rootUserId] || defaultStudentState();
+      const allowed = (platform.curriculum || AW4_MOCK_CURRICULUM).subjects
+        .filter((entry) => current.profile.subjects.includes(entry.subject))
+        .some((entry) => entry.units.some((unit) => unit.id === unitId));
+      if (!allowed || !['unstarted', 'learning', 'review'].includes(value))
+        throw new Error('Invalid topic or progress status.');
+      current.revisionProgress ||= { topics: {} };
+      current.revisionProgress.topics ||= {};
+      current.revisionProgress.topics[unitId] = value;
+      platform.studentStates[req.rootUserId] = sanitiseStudentState(current);
+      return platform.studentStates[req.rootUserId];
+    });
+    return res.json({ state });
+  } catch (error) {
+    return res
+      .status(error.status || 400)
+      .json({ message: error.message || 'Unable to save topic progress.' });
+  }
+};
+
+export const saveStudyHistorySession = async (req, res) => {
+  try {
+    const session = sanitiseHistorySession(req.body.session);
+    if (!session) throw new Error('Invalid History practice session.');
+    const state = await updateDatabase((database) => {
+      const platform = studyPlatform(database);
+      membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
+      const current = platform.studentStates[req.rootUserId] || defaultStudentState();
+      if (!current.profile.subjects.includes('History')) throw new Error('Select History before saving practice.');
+      current.revisionProgress ||= { topics: {} };
+      const saved = current.revisionProgress.historySession;
+      if ((saved?.revision || 0) !== session.revision) {
+        const error = new Error('A newer History session was saved on another device. Reload to continue it.');
+        error.status = 409;
+        throw error;
+      }
+      current.revisionProgress.historySession = { ...session, revision: session.revision + 1 };
+      platform.studentStates[req.rootUserId] = sanitiseStudentState(current);
+      return platform.studentStates[req.rootUserId];
+    });
+    return res.json({ state });
+  } catch (error) {
+    return res.status(error.status || 400).json({ message: error.message || 'Unable to save History practice.' });
+  }
+};
+
+export const addStudyExam = async (req, res) => {
+  try {
+    const state = await updateDatabase((database) => {
+      const platform = studyPlatform(database);
+      membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
+      const current =
+        platform.studentStates[req.rootUserId] || defaultStudentState();
+      const input = req.body.exam || {};
+      if (
+        !/^[a-z0-9-]{1,100}$/.test(input.id || '') ||
+        !current.profile.subjects.includes(input.subject) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(input.date || '') ||
+        !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time || '') ||
+        !Number.isInteger(input.duration) ||
+        input.duration < 15 ||
+        input.duration > 480
+      )
+        throw new Error('The exam details are invalid.');
+      const parsedDate = new Date(`${input.date}T00:00:00Z`);
+      if (!Number.isFinite(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== input.date)
+        throw new Error('The exam date is invalid.');
+      if (current.exams.some((item) => item.id === input.id)) return current;
+      const [hour, minute] = input.time.split(':').map(Number);
+      const start = hour * 60 + minute;
+      if (start + input.duration > 1440)
+        throw new Error('The exam must end on the same day.');
+      const protectedConflict = commitmentOccurrences(
+        current,
+        input.date,
+        false
+      ).find(
+        (item) =>
+          start < item.blockedEnd && start + input.duration > item.blockedStart
+      );
+      if (protectedConflict)
+        throw new Error(
+          `This exam overlaps protected ${protectedConflict.name}. Adjust that commitment first.`
+        );
+      const examConflict = current.exams.find((item) => {
+        if (item.date !== input.date) return false;
+        const [h, m] = item.time.split(':').map(Number);
+        const otherStart = h * 60 + m;
+        return (
+          start < otherStart + (item.duration || 120) &&
+          start + input.duration > otherStart
+        );
+      });
+      if (examConflict)
+        throw new Error(
+          `This exam overlaps ${examConflict.subject} ${examConflict.paper || 'exam'}.`
+        );
+      const overlaps = (task) => {
+        const [sh, sm] = task.start.split(':').map(Number);
+        const [eh, em] = task.end.split(':').map(Number);
+        return (
+          task.date === input.date &&
+          sh * 60 + sm < start + input.duration &&
+          eh * 60 + em > start
+        );
+      };
+      if (
+        current.tasks.some(
+          (task) =>
+            !task.completed && (!task.generated || task.fixed) && overlaps(task)
+        )
+      )
+        throw new Error(
+          'This exam overlaps a fixed or manually scheduled session. Move that session first.'
+        );
+      const next = sanitiseStudentState({
+        ...current,
+        exams: [...current.exams, input],
+      });
+      const plan = generateStudentPlan(
+        next,
+        platform.curriculum || AW4_MOCK_CURRICULUM
+      );
+      next.tasks = plan.tasks;
+      platform.studentStates[req.rootUserId] = sanitiseStudentState(next);
+      return {
+        ...platform.studentStates[req.rootUserId],
+        scheduleWarning: plan.warning,
+      };
+    });
+    return res.json({ state });
+  } catch (error) {
+    return res
+      .status(error.status || 400)
+      .json({ message: error.message || 'Unable to add exam.' });
   }
 };
 
@@ -260,7 +414,6 @@ export const addStudyCommitment = async (req, res) => {
       );
       current.tasks = plan.tasks;
       current.scheduleWarning = plan.warning;
-      current.updatedAt = new Date().toISOString();
       platform.studentStates[req.rootUserId] = sanitiseStudentState(current);
       return platform.studentStates[req.rootUserId];
     });
@@ -402,7 +555,6 @@ export const regenerateStudyTimetable = async (req, res) => {
       );
       current.tasks = plan.tasks;
       current.scheduleWarning = plan.warning;
-      current.updatedAt = new Date().toISOString();
       platform.studentStates[req.rootUserId] = sanitiseStudentState(current);
       return {
         ...platform.studentStates[req.rootUserId],

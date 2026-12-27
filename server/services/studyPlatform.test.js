@@ -235,6 +235,16 @@ test('each student begins with isolated progress and commitments', () => {
   });
 });
 
+test('subject topic self-assessments survive sanitisation without affecting another student', () => {
+  const first = defaultStudentState();
+  const second = defaultStudentState();
+  first.revisionProgress.topics['history-1'] = 'learning';
+  first.revisionProgress.topics['history-2'] = 'invalid';
+  const saved = sanitiseStudentState(first);
+  assert.deepEqual(saved.revisionProgress.topics, { 'history-1': 'learning' });
+  assert.deepEqual(second.revisionProgress.topics, {});
+});
+
 test('study plan entitlements stay private to an approved membership', () => {
   const platform = createStudyPlatform();
   const free = {
@@ -309,11 +319,12 @@ test('recurring commitments with stale single-day date still block every matchin
   assert.ok(
     plan.tasks.every(
       (task) =>
-        task.start >= '18:00' &&
-        (task.end <= '19:30' || task.start >= '20:30')
+        task.start >= '18:00' && (task.end <= '19:30' || task.start >= '20:30')
     )
   );
-  assert.doesNotThrow(() => sanitiseStudentState({ ...state, tasks: plan.tasks }));
+  assert.doesNotThrow(() =>
+    sanitiseStudentState({ ...state, tasks: plan.tasks })
+  );
 });
 
 test('adding a protected daily commitment to a full 35-day timetable reschedules displaced work without failing', () => {
@@ -322,7 +333,12 @@ test('adding a protected daily commitment to a full 35-day timetable reschedules
   state.settings.preferredStart = '16:30';
   state.settings.preferredEnd = '21:30';
   state.settings.maximumDailyMinutes = 120;
-  const initial = generateStudentPlan(state, AW4_MOCK_CURRICULUM, '2026-12-26', 35);
+  const initial = generateStudentPlan(
+    state,
+    AW4_MOCK_CURRICULUM,
+    '2026-12-26',
+    35
+  );
   state.tasks = initial.tasks;
   const originalCount = state.tasks.length;
   state.commitments = [
@@ -336,7 +352,12 @@ test('adding a protected daily commitment to a full 35-day timetable reschedules
       fixed: true,
     }),
   ];
-  const updated = generateStudentPlan(state, AW4_MOCK_CURRICULUM, '2026-12-26', 21);
+  const updated = generateStudentPlan(
+    state,
+    AW4_MOCK_CURRICULUM,
+    '2026-12-26',
+    21
+  );
   assert.equal(updated.tasks.length, originalCount);
   assert.ok(
     updated.tasks.every((task) => task.end <= '18:00' || task.start >= '19:00')
@@ -368,8 +389,15 @@ test('subject selection balances across subjects regardless of unit count and ho
   ];
   state.settings.preferredStart = '16:30';
   state.settings.preferredEnd = '21:30';
-  const plan = generateStudentPlan(state, AW4_MOCK_CURRICULUM, '2026-12-26', 14);
-  const bioCount = plan.tasks.filter((task) => task.subject === 'Biology').length;
+  const plan = generateStudentPlan(
+    state,
+    AW4_MOCK_CURRICULUM,
+    '2026-12-26',
+    14
+  );
+  const bioCount = plan.tasks.filter(
+    (task) => task.subject === 'Biology'
+  ).length;
   const csCount = plan.tasks.filter(
     (task) => task.subject === 'Computer Science'
   ).length;

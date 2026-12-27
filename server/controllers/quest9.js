@@ -17,6 +17,7 @@ import {
 import { isOwnerEmail } from '../middleware/user.js';
 import {
   defaultStudentState,
+  nextStudyUpdatedAt,
   studyPlatform,
 } from '../services/studyPlatform.js';
 
@@ -159,7 +160,7 @@ export const saveEconomicsProgress = async (req, res) => {
           'xp'
         ).slice(-3000);
       }
-      scoped.state.updatedAt = new Date().toISOString();
+      scoped.state.updatedAt = scoped.owner ? new Date().toISOString() : nextStudyUpdatedAt(scoped.state.updatedAt);
       return { owner: scoped.owner, state: scoped.state };
     });
     return res.json(
@@ -187,7 +188,7 @@ export const resetEconomicsProgress = async (req, res) => {
         scoped.state.xpTransactions = (
           scoped.state.xpTransactions || []
         ).filter((item) => !String(item.id || '').startsWith('economics:'));
-      scoped.state.updatedAt = new Date().toISOString();
+      scoped.state.updatedAt = scoped.owner ? new Date().toISOString() : nextStudyUpdatedAt(scoped.state.updatedAt);
       return { owner: scoped.owner, state: scoped.state };
     });
     return res.json(
@@ -265,7 +266,7 @@ export const saveScienceProgress = async (req, res) => {
       // Science readiness is evidence-based, not XP-based. Never accept a
       // client-supplied score transaction here: it would be forgeable and could
       // make repeated sync requests alter unrelated Quest 9 progress.
-      scoped.state.updatedAt = new Date().toISOString();
+      scoped.state.updatedAt = scoped.owner ? new Date().toISOString() : nextStudyUpdatedAt(scoped.state.updatedAt);
       return scoped.owner
         ? { owner: true, state: scoped.state }
         : { owner: false, state: scoped.state };
@@ -287,7 +288,7 @@ export const resetScienceProgress = async (req, res) => {
     const result = await updateDatabase((database) => {
       const scoped = scienceProgressFor(database, req);
       scoped.state.scienceProgress = defaultScienceProgress();
-      scoped.state.updatedAt = new Date().toISOString();
+      scoped.state.updatedAt = scoped.owner ? new Date().toISOString() : nextStudyUpdatedAt(scoped.state.updatedAt);
       return { owner: scoped.owner, state: scoped.state };
     });
     return res.json(

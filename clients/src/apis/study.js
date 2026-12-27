@@ -42,6 +42,16 @@ export const saveStudyWorkspace = (state) =>
   client()
     .put('/workspace', { state })
     .then((response) => response.data);
+export const updateStudyTopicProgress = (unitId, status) =>
+  client()
+    .put(`/revision/topics/${encodeURIComponent(unitId)}`, { status })
+    .then((response) => response.data);
+export const saveStudyHistorySession = (session) =>
+  client().put('/revision/history/session', { session }).then((response) => response.data);
+export const addStudyExam = (exam) =>
+  client()
+    .post('/exams', { exam })
+    .then((response) => response.data);
 export const addStudyCommitment = (commitment) =>
   client()
     .post('/commitments', { commitment })

@@ -1,8 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { FiHome, FiCalendar, FiBookOpen, FiFlag, FiBarChart2, FiFolder, FiSettings, FiShield, FiMessageSquare } from 'react-icons/fi';
+import {
+  FiHome,
+  FiCalendar,
+  FiBookOpen,
+  FiFlag,
+  FiBarChart2,
+  FiFolder,
+  FiSettings,
+  FiShield,
+  FiMessageSquare,
+} from 'react-icons/fi';
 import {
   addStudyCommitment,
+  addStudyExam,
   cancelStudyOccurrence,
   deleteStudyCommitment,
   getStudyAdminOverview,
@@ -13,10 +24,12 @@ import {
   requestStudyAccess,
   reviewStudyStudent,
   saveStudyWorkspace,
+  saveStudyHistorySession,
   setStudyRegistration,
   studyStatus,
   submitStudyFeedback,
   updateStudyAdminSettings,
+  updateStudyTopicProgress,
 } from '../apis/study';
 import {
   resetEconomicsProgress,
@@ -26,6 +39,8 @@ import {
 } from '../apis/quest9';
 import EconomicsPractice from '../components/EconomicsPractice';
 import ScienceRevision from '../components/ScienceRevision';
+import SubjectWorkspace from '../components/SubjectWorkspace';
+import { verifiedMockExams } from '../revision/mockExams.mjs';
 import './studyPlatform.css';
 import './studyPlatform-premium.css';
 import './studyPlatform-v2.css';
@@ -146,12 +161,15 @@ function FeedbackButton() {
     </aside>
   );
 }
-function Onboarding({ state, curriculum, onSave }) {
+export function Onboarding({ state, curriculum, onSave }) {
   const [draft, setDraft] = useState(state);
   const [step, setStep] = useState(1);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const subjects = curriculum.subjects || [];
+  const mathsUnits =
+    subjects.find((entry) => entry.subject === 'Mathematics')?.units || [];
+  const chineseUnits = subjects.find((entry) => entry.subject === 'Chinese')?.units || [];
   const toggle = (subject) =>
     setDraft((current) => ({
       ...current,
@@ -160,14 +178,33 @@ function Onboarding({ state, curriculum, onSave }) {
         subjects: current.profile.subjects.includes(subject)
           ? current.profile.subjects.filter((item) => item !== subject)
           : [...current.profile.subjects, subject],
+        excludedUnitIds:
+          subject === 'Mathematics' &&
+          !current.profile.subjects.includes(subject) &&
+          mathsUnits.length >= 2 &&
+          !mathsUnits.some((unit) =>
+            (current.profile.excludedUnitIds || []).includes(unit.id)
+          )
+            ? [
+                ...new Set([
+                  ...(current.profile.excludedUnitIds || []).filter(
+                    (id) => id !== mathsUnits[0].id
+                  ),
+                  mathsUnits[1].id,
+                ]),
+              ]
+            : current.profile.excludedUnitIds || [],
       },
     }));
   const saveStep = async (complete = false) => {
     try {
       setSaving(true);
       setError('');
-      await onSave({ ...draft, onboardingComplete: complete });
-      if (!complete) setStep((current) => Math.min(3, current + 1));
+      const saved = await onSave({ ...draft, onboardingComplete: complete });
+      if (!complete) {
+        setDraft(saved);
+        setStep((current) => Math.min(3, current + 1));
+      }
     } catch (issue) {
       setError(
         issue.response?.data?.message ||
@@ -239,6 +276,55 @@ function Onboarding({ state, curriculum, onSave }) {
               </label>
             ))}
           </div>
+          {draft.profile.subjects.includes('Mathematics') &&
+            mathsUnits.length >= 2 && (
+              <label>
+                Mathematics teaching group
+                <select
+                  value={
+                    (draft.profile.excludedUnitIds || []).includes(
+                      mathsUnits[0].id
+                    )
+                      ? mathsUnits[1].id
+                      : mathsUnits[0].id
+                  }
+                  onChange={(event) =>
+                    setDraft((current) => ({
+                      ...current,
+                      profile: {
+                        ...current.profile,
+                        excludedUnitIds: [
+                          ...(current.profile.excludedUnitIds || []).filter(
+                            (id) => !mathsUnits.some((unit) => unit.id === id)
+                          ),
+                          ...mathsUnits
+                            .filter((unit) => unit.id !== event.target.value)
+                            .map((unit) => unit.id),
+                        ],
+                      },
+                    }))
+                  }
+                >
+                  {mathsUnits.map((unit) => (
+                    <option key={unit.id} value={unit.id}>
+                      {unit.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          {draft.profile.subjects.includes('Chinese') && chineseUnits.length > 1 && (
+            <label>
+              Chinese pathway
+              <select value={draft.profile.chinesePathwayId || ''} onChange={(event) => {
+                const chosen = event.target.value;
+                setDraft((current) => ({ ...current, profile: { ...current.profile, chinesePathwayId: chosen, excludedUnitIds: [...(current.profile.excludedUnitIds || []).filter((id) => !chineseUnits.some((unit) => unit.id === id)), ...chineseUnits.filter((unit) => unit.id !== chosen).map((unit) => unit.id)] } }));
+              }}>
+                <option value="">Choose your pathway</option>
+                {chineseUnits.map((unit) => <option key={unit.id} value={unit.id}>{unit.name}</option>)}
+              </select>
+            </label>
+          )}
         </>
       )}
       {step === 3 && (
@@ -310,7 +396,7 @@ function Onboarding({ state, curriculum, onSave }) {
         )}
         <button
           className="study-primary"
-          disabled={saving || (step === 2 && !draft.profile.subjects.length)}
+          disabled={saving || (step === 2 && (!draft.profile.subjects.length || (draft.profile.subjects.includes('Chinese') && chineseUnits.length > 1 && !chineseUnits.some((unit) => unit.id === draft.profile.chinesePathwayId))))}
           onClick={() => saveStep(step === 3)}
         >
           {saving
@@ -770,11 +856,11 @@ function ProfileRanges({ state, onSave }) {
 function ScienceWorkspace({ state, onProgress }) {
   const persist = async (scienceProgress) => {
     const result = await saveScienceProgress(scienceProgress);
-    onProgress(result.state.scienceProgress);
+    onProgress(result.state.scienceProgress, result.state);
   };
   const reset = async () => {
     const result = await resetScienceProgress();
-    onProgress(result.state.scienceProgress);
+    onProgress(result.state.scienceProgress, result.state);
   };
   return (
     <ScienceRevision
@@ -789,12 +875,12 @@ function ScienceWorkspace({ state, onProgress }) {
 function EconomicsWorkspace({ state, onProgress, draftStorageKey }) {
   const persist = async (economicsPractice) => {
     const result = await saveEconomicsProgress(economicsPractice);
-    onProgress(result.state.economicsPractice);
+    onProgress(result.state.economicsPractice, result.state);
     return result.state;
   };
   const reset = async () => {
     const result = await resetEconomicsProgress();
-    onProgress(result.state.economicsPractice);
+    onProgress(result.state.economicsPractice, result.state);
   };
   return (
     <EconomicsPractice
@@ -819,8 +905,41 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
             ? 'progress'
             : 'home';
   const [state, setState] = useState(initial);
+  const historyRevision = useRef(initial.revisionProgress?.historySession?.revision || 0);
+  const historyQueue = useRef(Promise.resolve());
+  const historyAcknowledged = useRef(initial.revisionProgress?.historySession?.updatedAt || 0);
+  const historyDraft = useRef(initial.revisionProgress?.historySession || null);
+  const [historySaveError, setHistorySaveError] = useState('');
+  const keepHistoryDraft = useCallback((session) => { historyDraft.current = session; }, []);
+  const getHistoryDraft = useCallback(() => historyDraft.current, []);
+  const acceptServerState = (incoming) => setState((current) => {
+    if (Date.parse(incoming?.updatedAt) < Date.parse(current?.updatedAt)) return current;
+    return owner ? { ...incoming, scienceProgress: current.scienceProgress, economicsPractice: current.economicsPractice } : incoming;
+  });
+  const saveHistorySession = useCallback((session) => {
+    const save = historyQueue.current.catch(() => {}).then(async () => {
+      let response;
+      try {
+        response = await saveStudyHistorySession({ ...session, revision: historyRevision.current });
+      } catch (error) {
+        setHistorySaveError(error.response?.data?.message || 'Could not save History practice. Retry when connected.');
+        throw error;
+      }
+      historyRevision.current = response.state.revisionProgress.historySession.revision;
+      historyAcknowledged.current = Math.max(historyAcknowledged.current, session.updatedAt);
+      setHistorySaveError('');
+      setState((current) => {
+        const incoming = response.state;
+        if (Date.parse(incoming?.updatedAt) < Date.parse(current?.updatedAt)) return current;
+        return owner ? { ...incoming, scienceProgress: current.scienceProgress, economicsPractice: current.economicsPractice } : incoming;
+      });
+    });
+    historyQueue.current = save;
+    return save;
+  }, [owner]);
   const [section, setSection] = useState(initialSection);
   const [studyView, setStudyView] = useState('focus');
+  const [selectedSubject, setSelectedSubject] = useState('');
   const [view, setView] = useState('week');
   const [anchor, setAnchor] = useState(today());
   const [editing, setEditing] = useState(null);
@@ -836,7 +955,9 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
     paper: '',
     date: today(),
     time: '09:00',
+    duration: 120,
   });
+  const [savingExam, setSavingExam] = useState(false);
   const [resourceDraft, setResourceDraft] = useState({
     title: '',
     subject: '',
@@ -857,16 +978,16 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
   })();
   const save = async (next) => {
     const response = await saveStudyWorkspace(next);
-    setState(response.state);
+    acceptServerState(response.state);
     setMessage('Saved and synced across your devices.');
   };
   const saveOnboarding = async (next) => {
     const response = await saveStudyWorkspace(next);
-    setState(response.state);
+    acceptServerState(response.state);
     if (next.onboardingComplete) {
       try {
         const plan = await regenerateStudyTimetable(today());
-        setState(plan.state);
+        acceptServerState(plan.state);
         setMessage(plan.state.scheduleWarning || 'Your timetable is ready.');
       } catch (error) {
         setMessage(
@@ -875,6 +996,7 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
         );
       }
     }
+    return response.state;
   };
   const processCommitment = async (commitment) => {
     try {
@@ -883,7 +1005,7 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
             updateStudyCommitment(commitment.id, commitment)
           )
         : await addStudyCommitment(commitment);
-      setState(response.state);
+      acceptServerState(response.state);
       setEditing(null);
       setMessage(
         response.state.scheduleWarning ||
@@ -896,7 +1018,7 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
   const regenerate = async () => {
     try {
       const response = await regenerateStudyTimetable(today());
-      setState(response.state);
+      acceptServerState(response.state);
       setMessage(
         response.state.scheduleWarning ||
           'Timetable regenerated around protected commitments.'
@@ -970,23 +1092,35 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
     }).catch((error) =>
       setMessage(error.response?.data?.message || error.message)
     );
-  const addExam = (event) => {
+  const submitExam = async (exam) => {
+    if (savingExam) return false;
+    setSavingExam(true);
+    try {
+      const response = await addStudyExam(exam);
+      acceptServerState(response.state);
+      setMessage(
+        response.state.scheduleWarning || 'Exam added and timetable updated.'
+      );
+      return true;
+    } catch (error) {
+      setMessage(error.response?.data?.message || error.message);
+      return false;
+    } finally {
+      setSavingExam(false);
+    }
+  };
+  const addExam = async (event) => {
     event.preventDefault();
     if (!examDraft.subject.trim())
       return setMessage('Enter an exam subject first.');
-    save({
-      ...state,
-      exams: [
-        ...(state.exams || []),
-        { ...examDraft, id: `exam-${Date.now()}` },
-      ],
-    })
-      .then(() =>
-        setExamDraft({ subject: '', paper: '', date: today(), time: '09:00' })
-      )
-      .catch((error) =>
-        setMessage(error.response?.data?.message || error.message)
-      );
+    if (await submitExam({ ...examDraft, id: `exam-${Date.now()}` }))
+      setExamDraft({
+        subject: '',
+        paper: '',
+        date: today(),
+        time: '09:00',
+        duration: 120,
+      });
   };
   const addResource = (event) => {
     event.preventDefault();
@@ -1094,9 +1228,14 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
     ['settings', 'Settings', FiSettings],
   ];
   const activeTasks = state.tasks.filter((task) => !task.completed);
-  const nextTask = activeTasks.sort((left, right) =>
+  const nextTask = activeTasks.filter((task) => task.date >= today()).sort((left, right) =>
     `${left.date}${left.start}`.localeCompare(`${right.date}${right.start}`)
   )[0];
+  const nextExam = (state.exams || [])
+    .filter((exam) => exam.date >= today())
+    .slice()
+    .sort((left, right) => `${left.date}${left.time}`.localeCompare(`${right.date}${right.time}`))[0];
+  const daysToExam = nextExam ? Math.round((Date.parse(`${nextExam.date}T00:00:00Z`) - Date.parse(`${today()}T00:00:00Z`)) / 86400000) : null;
   const completed = state.tasks.filter((task) => task.completed);
   const heading = {
     home: 'Home',
@@ -1125,10 +1264,14 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
           {navigation.map(([id, label, Icon]) => (
             <button
               key={id}
-              className={section === id ? 'active' : ''} aria-current={section === id ? 'page' : undefined} aria-label={label} title={label}
+              className={section === id ? 'active' : ''}
+              aria-current={section === id ? 'page' : undefined}
+              aria-label={label}
+              title={label}
               onClick={() => setSection(id)}
             >
-              <Icon aria-hidden="true" /><span>{label}</span>
+              <Icon aria-hidden="true" />
+              <span>{label}</span>
             </button>
           ))}
           {owner && (
@@ -1139,16 +1282,22 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
               aria-current={section === 'admin' ? 'page' : undefined}
               onClick={() => setSection('admin')}
             >
-              <FiShield aria-hidden="true" /><span>Command centre</span>
+              <FiShield aria-hidden="true" />
+              <span>Command centre</span>
             </button>
           )}
         </nav>
         <div className="study-nav-footer">
-          <button aria-label="Command menu" title="Command menu" onClick={() => setPaletteOpen(true)}>
+          <button
+            aria-label="Command menu"
+            title="Command menu"
+            onClick={() => setPaletteOpen(true)}
+          >
             ⌘ <span>Command menu</span>
           </button>
           <Link to="/chats" aria-label="Messages" title="Messages">
-            <FiMessageSquare aria-hidden="true" /><span>Messages</span>
+            <FiMessageSquare aria-hidden="true" />
+            <span>Messages</span>
           </Link>
         </div>
       </aside>
@@ -1252,20 +1401,17 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
                 </b>
               </article>
               <article>
-                <span>Next commitment</span>
-                <b>
-                  {state.commitments.filter((item) => item.fixed).length
-                    ? state.commitments.filter((item) => item.fixed)[0].name
-                    : 'None'}
-                </b>
+                <span>Fixed commitments</span>
+                <b>{state.commitments.filter((item) => item.fixed).length}</b>
               </article>
               <article>
                 <span>Exam countdown</span>
                 <b>
-                  {state.exams?.length
-                    ? `${Math.max(0, Math.ceil((new Date(`${state.exams[0].date}T00:00:00`) - new Date()) / 86400000))} days`
+                  {nextExam
+                    ? `${daysToExam} ${daysToExam === 1 ? 'day' : 'days'}`
                     : 'Add exam'}
                 </b>
+                {nextExam && <small>{nextExam.subject} · {nextExam.paper || 'Exam'}</small>}
               </article>
             </section>
             <section className="study-grid">
@@ -1365,7 +1511,7 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
                       onClick={() =>
                         cancelStudyOccurrence(item.id, anchor)
                           .then((response) => {
-                            setState(response.state);
+                            acceptServerState(response.state);
                             setMessage(`Cancelled ${formatDay(anchor)} only.`);
                           })
                           .catch((error) =>
@@ -1381,7 +1527,7 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
                       className="danger"
                       onClick={() =>
                         deleteStudyCommitment(item.id)
-                          .then((response) => setState(response.state))
+                          .then((response) => acceptServerState(response.state))
                           .catch((error) =>
                             setMessage(
                               error.response?.data?.message || error.message
@@ -1431,19 +1577,41 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
                 </small>
               )}
             </div>
-            {studyView === 'science' ? (
+            {studyView === 'subject' ? (
+              <SubjectWorkspace
+                key={selectedSubject}
+                subject={selectedSubject}
+                curriculum={curriculum}
+                topicProgress={state.revisionProgress?.topics || {}}
+                excludedUnitIds={state.profile.excludedUnitIds || []}
+                onPathwaySelect={async (selectedId, unitIds) => {
+                  await save({ ...state, profile: { ...state.profile, ...(selectedSubject === 'Chinese' ? { chinesePathwayId: selectedId } : {}), excludedUnitIds: [...(state.profile.excludedUnitIds || []).filter((id) => !unitIds.includes(id)), ...unitIds.filter((id) => id !== selectedId)] } });
+                }}
+                historySession={historyDraft.current || state.revisionProgress?.historySession || null}
+                onSaveHistorySession={saveHistorySession}
+                onHistoryDraft={keepHistoryDraft}
+                getHistoryDraft={getHistoryDraft}
+                historySavedAt={historyAcknowledged.current}
+                historySaveError={historySaveError}
+                onTopicStatus={async (id, value) => {
+                  const response = await updateStudyTopicProgress(id, value);
+                  acceptServerState(response.state);
+                }}
+                onBack={() => setStudyView('focus')}
+              />
+            ) : studyView === 'science' ? (
               <ScienceWorkspace
                 state={state}
-                onProgress={(scienceProgress) =>
-                  setState((current) => ({ ...current, scienceProgress }))
+                onProgress={(scienceProgress, serverState) =>
+                  owner ? setState((current) => ({ ...current, scienceProgress })) : acceptServerState(serverState)
                 }
               />
             ) : studyView === 'economics' ? (
               <EconomicsWorkspace
                 state={state}
                 draftStorageKey={`quest9-economics-active-session-v1:${accountId}`}
-                onProgress={(economicsPractice) =>
-                  setState((current) => ({ ...current, economicsPractice }))
+                onProgress={(economicsPractice, serverState) =>
+                  owner ? setState((current) => ({ ...current, economicsPractice })) : acceptServerState(serverState)
                 }
               />
             ) : (
@@ -1524,7 +1692,8 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
                             setStudyView('science');
                             return;
                           }
-                          setSection('resources');
+                          setSelectedSubject(subject);
+                          setStudyView('subject');
                         }}
                       >
                         <b>{subject}</b>
@@ -1549,6 +1718,49 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
           <>
             <section className="study-grid">
               <section className="study-card">
+                <h2>School mock papers</h2>
+                <p>
+                  Selected papers from the January 2027 school timetable.
+                  Confirm your own entry with school before adding them.
+                </p>
+                {verifiedMockExams
+                  .filter((exam) =>
+                    state.profile.subjects.includes(exam.subject)
+                  )
+                  .map((exam) => {
+                    const added = state.exams.some(
+                      (item) => item.id === exam.id
+                    );
+                    return (
+                      <div className="study-list-item" key={exam.id}>
+                        <div>
+                          <b>
+                            {exam.subject} · {exam.paper}
+                          </b>
+                          <small>
+                            {exam.date} · {exam.time} · {exam.duration} min
+                          </small>
+                        </div>
+                        <button
+                          className="study-secondary"
+                          disabled={added || savingExam}
+                          onClick={() => submitExam(exam)}
+                        >
+                          {added ? 'Added' : 'Add to my exams'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                {!verifiedMockExams.some((exam) =>
+                  state.profile.subjects.includes(exam.subject)
+                ) && (
+                  <p>
+                    No verified papers are available for your selected subjects
+                    yet.
+                  </p>
+                )}
+              </section>
+              <section className="study-card">
                 <h2>Exam schedule</h2>
                 <form className="study-form-grid" onSubmit={addExam}>
                   <label>
@@ -1564,10 +1776,11 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
                       }
                     />
                     <datalist id="study-curriculum-subjects">
-                      {(curriculum?.subjects || []).map((entry) => (
-                        <option key={entry.subject} value={entry.subject} />
+                      {state.profile.subjects.map((subject) => (
+                        <option key={subject} value={subject} />
                       ))}
                     </datalist>
+                    <small>Select one of your chosen subjects.</small>
                   </label>
                   <label>
                     Paper or assessment
@@ -1601,7 +1814,24 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
                       }
                     />
                   </label>
-                  <button className="study-primary">Add exam</button>
+                  <label>
+                    Duration (minutes)
+                    <input
+                      type="number"
+                      min="15"
+                      max="480"
+                      value={examDraft.duration}
+                      onChange={(event) =>
+                        setExamDraft({
+                          ...examDraft,
+                          duration: Number(event.target.value),
+                        })
+                      }
+                    />
+                  </label>
+                  <button className="study-primary" disabled={savingExam}>
+                    {savingExam ? 'Saving…' : 'Add exam'}
+                  </button>
                 </form>
                 {(state.exams || []).map((exam) => (
                   <div className="study-list-item" key={exam.id}>
@@ -2256,7 +2486,10 @@ export default function StudyPlatform() {
     );
   if (!status)
     return (
-      <div className="study-page study-loading" role="status"><span className="study-loading-spinner" aria-hidden="true" />Loading your private study workspace...</div>
+      <div className="study-page study-loading" role="status">
+        <span className="study-loading-spinner" aria-hidden="true" />
+        Loading your private study workspace...
+      </div>
     );
   if (status.unauthenticated)
     return (
@@ -2339,7 +2572,10 @@ export default function StudyPlatform() {
     );
   if (!workspace)
     return (
-      <div className="study-page study-loading" role="status"><span className="study-loading-spinner" aria-hidden="true" />Loading your private study workspace...</div>
+      <div className="study-page study-loading" role="status">
+        <span className="study-loading-spinner" aria-hidden="true" />
+        Loading your private study workspace...
+      </div>
     );
   return (
     <div className="study-page">
