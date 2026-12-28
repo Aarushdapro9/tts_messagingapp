@@ -90,3 +90,17 @@ test('opens presentations from the archive and reuses the download', async () =>
   expect(global.fetch).toHaveBeenCalledTimes(1);
   unmount(); zip.mockRestore(); global.fetch = originalFetch; URL.createObjectURL = originalCreate; URL.revokeObjectURL = originalRevoke;
 });
+
+test('process notes are searchable and process cards save separately from core cards', async () => {
+  getCsPresentations.mockResolvedValue({ presentations: [] });
+  render(<CSStudyResources />);
+  await screen.findByRole('heading', { name: 'Process notes' });
+  fireEvent.change(screen.getByLabelText('Search processes'), { target: { value: 'fetch–decode–execute' } });
+  expect(screen.getByRole('heading', { name: /fetch–decode–execute/i })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Processes (65)' }));
+  expect(screen.getByText('How is a webpage retrieved using DNS?')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
+  const button = await screen.findByRole('button', { name: 'I remembered this' });
+  fireEvent.click(button);
+  await waitFor(() => expect(saveCsRecall).toHaveBeenCalledWith(104, true));
+});

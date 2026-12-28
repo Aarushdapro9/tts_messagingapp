@@ -28,5 +28,7 @@ test('presentation library checks access and serves only allowed files', async (
   const saved = response(); await getCsRecall(req('approved'), saved); assert.equal(saved.body.cards['0'].needsReview, true);
   const other = response(); await getCsRecall(req('other'), other); assert.deepEqual(other.body.cards, {});
   const denied = response(); await getCsRecall(req('blocked'), denied); assert.equal(denied.code, 403);
-  const badReview = response(); await saveCsRecall({ ...req('approved', '104'), body: { remembered: true } }, badReview); assert.equal(badReview.code, 400);
+  const processReview = response(); await saveCsRecall({ ...req('approved', '104'), body: { remembered: true } }, processReview); assert.equal(processReview.code, 200);
+  const lastProcessReview = response(); await saveCsRecall({ ...req('approved', '168'), body: { remembered: false } }, lastProcessReview); assert.equal(lastProcessReview.code, 200);
+  const badReview = response(); await saveCsRecall({ ...req('approved', '169'), body: { remembered: true } }, badReview); assert.equal(badReview.code, 400);
 });

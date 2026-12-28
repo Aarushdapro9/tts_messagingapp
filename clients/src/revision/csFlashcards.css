@@ -23,6 +23,16 @@
 .cs-deck-navigation button { min-width: 0; padding: 10px 8px; font-size: .85rem; white-space: nowrap; }
 .cs-deck-rating { display: grid; justify-items: center; gap: 10px; }
 .cs-deck-review { display: flex; flex-wrap: wrap; gap: 10px; }
+.cs-deck-sets { display: flex; flex-wrap: wrap; gap: 10px; }
+.cs-deck-sets button[aria-pressed='true'] { border-color: #8bb4ff; background: #314d83; color: #fff; }
+.cs-flashcard.is-process .cs-flashcard-content { white-space: pre-line; text-align: left; font-size: clamp(1rem, 1.5vw, 1.2rem); line-height: 1.55; font-weight: 400; }
+.cs-process-notes { width: 100%; max-width: 900px; box-sizing: border-box; }
+.cs-process-notes label, .cs-process-notes input, .cs-process-notes select, .cs-process-note { width: 100%; box-sizing: border-box; }
+.cs-process-notes input, .cs-process-notes select { min-height: 44px; padding: 8px 12px; border: 1px solid #697996; border-radius: 9px; background: #121a29; color: #f7f9ff; color-scheme: dark; }
+.cs-process-notes option { background: #121a29; color: #f7f9ff; }
+.cs-process-note { padding: 20px; border: 1px solid #62728b; border-radius: 14px; background: #242c40; color: #f7f9ff; }
+.cs-process-note ol { padding-left: 1.5em; line-height: 1.6; }
+.cs-process-note li { margin: .5em 0; }
 .cs-deck .fading-cue { align-self: center; text-align: center; }
 @media (max-width: 600px) { .revision-tool.cs-deck { padding: 16px; border-radius: 16px; } .cs-deck-heading { align-items: stretch; } .cs-deck-heading label, .cs-deck-heading select { width: 100%; } .revision-tool .cs-flashcard { min-height: 230px; padding: 52px 18px; } .cs-deck-navigation button { flex: 1; } .cs-deck-review button { width: 100%; } }
 @media (prefers-reduced-motion: reduce) { .cs-deck-track span { transition: none; } }

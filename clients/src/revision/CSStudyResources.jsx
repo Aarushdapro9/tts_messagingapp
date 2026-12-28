@@ -3,6 +3,8 @@ import JSZip from 'jszip';
 import { getCsPresentation, getCsPresentations, getCsRecall, saveCsRecall } from '../apis/study';
 import { CS_RECALL } from './CSRecall.mjs';
 import FadingCue from './FadingCue';
+import CSProcessNotes from './CSProcessNotes';
+import { PROCESS_FLASHCARDS } from './CSProcesses.mjs';
 import './csFlashcards.css';
 
 const CS_ARCHIVE_URL = `${process.env.PUBLIC_URL || ''}/computer-science/cs-presentations.zip`;
@@ -71,6 +73,7 @@ export default function CSStudyResources() {
   const [showAnswer, setShowAnswer] = useState(false);
   const [cueUsed, setCueUsed] = useState(false);
   const [topicFilter, setTopicFilter] = useState('All topics');
+  const [deck, setDeck] = useState('core');
   const [remembered, setRemembered] = useState(() => new Set());
   const [needsReview, setNeedsReview] = useState(() => new Set());
   const [reviewMode, setReviewMode] = useState(false);
@@ -87,8 +90,11 @@ export default function CSStudyResources() {
     openPresentation(selected).then((blob) => { if (!active) return; objectUrl = URL.createObjectURL(blob); setPdfUrl(objectUrl); }).catch(() => { if (active) setError('Could not open the presentation. Check your connection and try again.'); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [selected]);
-  const available = CS_FLASHCARDS.map((item, index) => ({ item, index })).filter(({ item, index }) => (topicFilter === 'All topics' || item[0] === topicFilter) && (!reviewMode || needsReview.has(index)));
-  const reviewableCount = CS_FLASHCARDS.filter((item, index) => needsReview.has(index) && (topicFilter === 'All topics' || item[0] === topicFilter)).length;
+  const deckCards = deck === 'process' ? PROCESS_FLASHCARDS.map((item, index) => ({ item, index: 104 + index })) : CS_FLASHCARDS.map((item, index) => ({ item, index }));
+  const available = deckCards.filter(({ item, index }) => (topicFilter === 'All topics' || item[0] === topicFilter) && (!reviewMode || needsReview.has(index)));
+  const reviewableCount = deckCards.filter(({ item, index }) => needsReview.has(index) && (topicFilter === 'All topics' || item[0] === topicFilter)).length;
+  const deckRemembered = deckCards.filter(({ index }) => remembered.has(index)).length;
+  const deckMissed = deckCards.filter(({ index }) => needsReview.has(index)).length;
   const active = available[card] || available[0];
   const dueIndices = available.flatMap(({ index }, position) => schedule[index]?.dueAt && Date.parse(schedule[index].dueAt) <= Date.now() ? [position] : []);
   const [topic, question, answer] = active.item;
@@ -115,16 +121,18 @@ export default function CSStudyResources() {
       {error && <p role="alert">{error}</p>}
       {pdfUrl && <><a href={pdfUrl} target="_blank" rel="noreferrer">Open presentation full screen</a><iframe title="Computer Science presentation" src={pdfUrl} style={{ width: '100%', height: 'min(75vh, 800px)', border: 0 }} /></>}
     </section>
+    <CSProcessNotes />
     <section className="revision-tool cs-deck" aria-label="Computer Science flashcards" onKeyDown={(event) => { if (recallSaving || /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return; if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); move(event.key === 'ArrowLeft' ? -1 : 1); } }}>
-      <div className="cs-deck-heading"><div><p className="cs-deck-eyebrow">COMPUTER SCIENCE · ACTIVE RECALL</p><h3>Flashcards</h3><p>Think of your answer, then flip the card.</p></div><label>Topic <select aria-label="Flashcard topic" disabled={recallSaving} value={topicFilter} onChange={(event) => { setTopicFilter(event.target.value); setReviewMode(false); setCard(0); setShowAnswer(false); setCueUsed(false); }}><option>All topics</option>{[...new Set(CS_FLASHCARDS.map((item) => item[0]))].sort().map((name) => <option key={name}>{name}</option>)}</select></label></div>
+      <div className="cs-deck-heading"><div><p className="cs-deck-eyebrow">COMPUTER SCIENCE · ACTIVE RECALL</p><h3>Flashcards</h3><p>Think of your answer, then flip the card.</p></div><label>Topic <select aria-label="Flashcard topic" disabled={recallSaving} value={topicFilter} onChange={(event) => { setTopicFilter(event.target.value); setReviewMode(false); setCard(0); setShowAnswer(false); setCueUsed(false); }}><option>All topics</option>{[...new Set(deckCards.map(({ item }) => item[0]))].sort().map((name) => <option key={name}>{name}</option>)}</select></label></div>
+      <div className="cs-deck-sets" role="group" aria-label="Flashcard set"><button type="button" className="study-secondary" aria-pressed={deck === 'core'} disabled={recallSaving} onClick={() => { setDeck('core'); setTopicFilter('All topics'); setReviewMode(false); setCard(0); setShowAnswer(false); setCueUsed(false); }}>Core concepts ({CS_FLASHCARDS.length})</button><button type="button" className="study-secondary" aria-pressed={deck === 'process'} disabled={recallSaving} onClick={() => { setDeck('process'); setTopicFilter('All topics'); setReviewMode(false); setCard(0); setShowAnswer(false); setCueUsed(false); }}>Processes ({PROCESS_FLASHCARDS.length})</button></div>
       <div className="cs-deck-progress"><span>{reviewMode ? 'Reviewing missed cards' : topic}</span><span>{card + 1} / {available.length}</span></div>
       <div className="cs-deck-track" role="progressbar" aria-label="Cards viewed" aria-valuemin={1} aria-valuemax={available.length} aria-valuenow={card + 1}><span style={{ width: `${((card + 1) / available.length) * 100}%` }} /></div>
-      <button type="button" className={`cs-flashcard ${showAnswer ? 'is-answer' : ''}`} disabled={recallSaving} aria-label={showAnswer ? 'Hide answer' : 'Show answer'} onClick={() => setShowAnswer(!showAnswer)}><span className="cs-flashcard-side">{showAnswer ? 'ANSWER' : 'QUESTION'}</span><span className="cs-flashcard-content">{showAnswer ? answer : question}</span><span className="cs-flashcard-flip">{showAnswer ? 'Tap to see question' : 'Tap to flip'}</span></button>
+      <button type="button" className={`cs-flashcard ${showAnswer ? 'is-answer' : ''} ${deck === 'process' && showAnswer ? 'is-process' : ''}`} disabled={recallSaving} aria-label={showAnswer ? 'Hide answer' : 'Show answer'} onClick={() => setShowAnswer(!showAnswer)}><span className="cs-flashcard-side">{showAnswer ? 'ANSWER' : 'QUESTION'}</span><span className="cs-flashcard-content">{showAnswer ? answer : question}</span><span className="cs-flashcard-flip">{showAnswer ? 'Tap to see question' : 'Tap to flip'}</span></button>
       <div className="cs-deck-navigation"><button type="button" className="study-secondary" aria-label="Previous" disabled={recallSaving} onClick={() => move(-1)}>← Previous</button><span>{card + 1} / {available.length}</span><button type="button" className="study-secondary" aria-label="Next" disabled={recallSaving} onClick={() => move(1)}>Next →</button></div>
       {!showAnswer && <FadingCue key={active.index} topic={topic} answer={answer} level={schedule[active.index]?.level || 0} onUse={() => setCueUsed(true)} />}
       {showAnswer && <div className="cs-deck-rating"><p>How did you do?</p><div className="study-actions"><button type="button" className="study-secondary" disabled={!recallReady || recallSaving} onClick={markForReview}>Review again later</button><button type="button" className="study-primary" disabled={!recallReady || recallSaving} onClick={markRemembered}>{cueUsed ? 'Remembered with a cue' : 'I remembered this'}</button></div></div>}
       <div className="cs-deck-review"><button type="button" className="study-secondary" disabled={recallSaving || (!reviewMode && reviewableCount === 0)} onClick={() => { setReviewMode((current) => !current); setCard(0); setShowAnswer(false); setCueUsed(false); }}>{reviewMode ? 'Return to all cards' : `Review missed cards (${reviewableCount})`}</button><button type="button" className="study-secondary" disabled={recallSaving || !dueIndices.length} onClick={() => { setCard(dueIndices.find((index) => index > card) ?? dueIndices[0]); setShowAnswer(false); setCueUsed(false); }}>Go to next due card ({dueIndices.length})</button></div>
-      <small>{remembered.size} remembered · {needsReview.size} to revisit{schedule[active.index]?.dueAt && ` · Next review: ${new Date(schedule[active.index].dueAt).toLocaleString()}`}</small>
+      <small>{deckRemembered} remembered · {deckMissed} to revisit{schedule[active.index]?.dueAt && ` · Next review: ${new Date(schedule[active.index].dueAt).toLocaleString()}`}</small>
       {cueUsed && <small>Cued recall is scheduled for another review; it does not increase your independent recall level.</small>}
       {recallError && <p role="alert">{recallError}</p>}
       <small>Your progress is saved to your account. These are original suggested answers, not official mark schemes. Use the left and right arrow keys to move between cards.</small>

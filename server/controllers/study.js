@@ -116,7 +116,7 @@ export const getCsRecall = async (req, res) => {
 export const saveCsRecall = async (req, res) => {
   try {
     const id = String(req.params.id || '');
-    if (!/^(0|[1-9]\d{0,2})$/.test(id) || Number(id) > 103 || typeof req.body.remembered !== 'boolean') return res.status(400).json({ message: 'Invalid flashcard review.' });
+    if (!/^(0|[1-9]\d{0,2})$/.test(id) || Number(id) > 168 || typeof req.body.remembered !== 'boolean') return res.status(400).json({ message: 'Invalid flashcard review.' });
     const card = await updateDatabase((database) => {
       const platform = studyPlatform(database);
       membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
