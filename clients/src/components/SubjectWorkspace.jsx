@@ -334,7 +334,7 @@ export default function SubjectWorkspace({
             account and is not an exam grade.
           </p>
           {curriculumNotes[subject] && <p>{curriculumNotes[subject]}</p>}
-          {['Mathematics', 'Chinese'].includes(subject) && entry?.units?.length > 1 && (
+          {onPathwaySelect && ['Mathematics', 'Chinese'].includes(subject) && entry?.units?.length > 1 && (
             <label>
               {subject === 'Chinese' ? 'Your Chinese pathway' : 'Your mathematics teaching group'}
               <select value={entry.units.filter((unit) => !excludedUnitIds.includes(unit.id)).length === 1 ? entry.units.find((unit) => !excludedUnitIds.includes(unit.id)).id : ''} disabled={Boolean(savingUnit)} onChange={async (event) => {
@@ -365,7 +365,7 @@ export default function SubjectWorkspace({
                     <select
                       aria-label={`Progress for ${unit.name}`}
                       value={topicProgress[unit.id] || 'unstarted'}
-                      disabled={Boolean(savingUnit)}
+                      disabled={Boolean(savingUnit) || !onTopicStatus}
                       onChange={(event) =>
                         updateTopic(unit.id, event.target.value)
                       }
@@ -404,11 +404,11 @@ export default function SubjectWorkspace({
         <FurtherMathPractice />
       ) : (
         <section>
-          <h3>Practice coming later</h3>
-          <p>
-            Use the curriculum list to plan independent revision. A dedicated
-            question bank has not been added yet.
-          </p>
+          <h3>Independent recall</h3>
+          <p>Choose a topic from the curriculum and explain its key ideas without notes. Then check your explanation against your class materials and correct any gaps.</p>
+          <p>A dedicated question bank for {subject} has not been added yet.</p>
+          <label>Your recall notes <textarea rows="6" placeholder="Write what you remember, then check your notes." /></label>
+          <small>These notes are temporary and are not saved.</small>
         </section>
       )}
     </div>

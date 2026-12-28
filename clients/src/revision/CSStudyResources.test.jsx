@@ -45,3 +45,15 @@ test('restores account review state and jumps to a due card', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Go to next due card (1)' }));
   expect(screen.getByText(CS_FLASHCARDS[4][1])).toBeInTheDocument();
 });
+
+test('cued recall is scheduled for review rather than independent mastery', async () => {
+  getCsPresentations.mockResolvedValue({ presentations: [] });
+  render(<CSStudyResources />);
+  await screen.findByText('Computer Science presentations');
+  fireEvent.click(screen.getByRole('button', { name: 'Show a cue' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
+  const button = await screen.findByRole('button', { name: 'Remembered with a cue' });
+  fireEvent.click(button);
+  expect(await screen.findByRole('button', { name: 'Review missed cards (1)' })).toBeEnabled();
+  expect(saveCsRecall).toHaveBeenCalledWith(0, false);
+});

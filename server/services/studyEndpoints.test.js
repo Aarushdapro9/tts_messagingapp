@@ -156,6 +156,13 @@ test('student topic updates and exam additions are isolated and preserve existin
   const unapproved = response();
   await saveStudyHistorySession({ rootUserId: 'unapproved', rootUser: { email: 'unapproved@example.invalid' }, body: { session: historySession } }, unapproved);
   assert.ok(unapproved.code >= 400);
+  const studentWithoutHistory = response();
+  await saveStudyHistorySession({ rootUserId: 'b', rootUser: { email: 'b@example.invalid' }, body: { session: historySession } }, studentWithoutHistory);
+  assert.equal(studentWithoutHistory.code, 400);
+  process.env.OWNER_EMAIL = 'owner@example.invalid';
+  const ownerHistory = response();
+  await saveStudyHistorySession({ rootUserId: 'owner', rootUser: { email: 'owner@example.invalid' }, body: { session: historySession } }, ownerHistory);
+  assert.equal(ownerHistory.code, 200);
   const database = await getDatabase();
   assert.deepEqual(
     studyPlatform(database).studentStates.b.revisionProgress.topics,

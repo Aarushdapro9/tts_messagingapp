@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { GuidedRecall } from './FadingCue';
 import { BUSINESS_TOPICS, BUSINESS_CALCULATIONS, businessTopic, markBusinessAnswer, markBusinessCalculation } from './BusinessContent.mjs';
 
 function BusinessQuestion({ question, saved, onChange }) {
@@ -54,10 +55,10 @@ export default function BusinessWorkspace() {
           {BUSINESS_TOPICS.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
       </label>
-      <section className="revision-tool"><h4>{topic.name}</h4><ul>{topic.notes.map((note) => <li key={note}>{note}</li>)}</ul></section>
+      <section className="revision-tool"><h4>{topic.name}</h4><details><summary>Topic notes</summary><ul>{topic.notes.map((note) => <li key={note}>{note}</li>)}</ul></details></section>
       <h4>Check your understanding</h4>
       {topic.questions.map((question) => <BusinessQuestion key={question.id} question={question} saved={answers[question.id]} onChange={(value) => setAnswers((current) => ({ ...current, [question.id]: value }))} />)}
-      <section className="revision-tool"><h4>Written practice</h4><p>{topic.written.prompt}</p><details><summary>Suggested points for self-review</summary><ul>{topic.written.points.map((point) => <li key={point}>{point}</li>)}</ul></details></section>
+      <section className="revision-tool"><h4>Written practice</h4><p>{topic.written.prompt}</p><GuidedRecall key={topic.id} topic={topic.name} points={topic.written.points} /></section>
       <h4>Finance calculations</h4>
       <p>These figures are hypothetical practice examples.</p>
       {BUSINESS_CALCULATIONS.map((question) => <Calculation key={question.id} question={question} />)}

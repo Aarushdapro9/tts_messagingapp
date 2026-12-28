@@ -340,7 +340,7 @@ export const saveStudyHistorySession = async (req, res) => {
       const platform = studyPlatform(database);
       membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
       const current = platform.studentStates[req.rootUserId] || defaultStudentState();
-      if (!current.profile.subjects.includes('History')) throw new Error('Select History before saving practice.');
+      if (!isOwnerEmail(req.rootUser.email) && !current.profile.subjects.includes('History')) throw new Error('Select History before saving practice.');
       current.revisionProgress ||= { topics: {} };
       const saved = current.revisionProgress.historySession;
       if ((saved?.revision || 0) !== session.revision) {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getCsPresentation, getCsPresentations, getCsRecall, saveCsRecall } from '../apis/study';
 import { CS_RECALL } from './CSRecall.mjs';
+import FadingCue from './FadingCue';
 
 // Original prompts and suggested points, informed by the supplied slides.
 // These are revision aids, not quotations from official mark schemes.
@@ -46,6 +47,7 @@ export default function CSStudyResources() {
   const [loading, setLoading] = useState(false);
   const [card, setCard] = useState(0);
   const [showAnswer, setShowAnswer] = useState(false);
+  const [cueUsed, setCueUsed] = useState(false);
   const [topicFilter, setTopicFilter] = useState('All topics');
   const [remembered, setRemembered] = useState(() => new Set());
   const [needsReview, setNeedsReview] = useState(() => new Set());
@@ -68,14 +70,15 @@ export default function CSStudyResources() {
   const active = available[card] || available[0];
   const dueIndices = available.flatMap(({ index }, position) => schedule[index]?.dueAt && Date.parse(schedule[index].dueAt) <= Date.now() ? [position] : []);
   const [topic, question, answer] = active.item;
-  const move = (step) => { setCard((current) => (current + step + available.length) % available.length); setShowAnswer(false); };
+  const move = (step) => { setCard((current) => (current + step + available.length) % available.length); setShowAnswer(false); setCueUsed(false); };
   const markRemembered = async () => {
     setRecallSaving(true); setRecallError('');
-    try { const result = await saveCsRecall(active.index, true); setSchedule((current) => ({ ...current, [active.index]: result.card })); }
+    try { const result = await saveCsRecall(active.index, !cueUsed); setSchedule((current) => ({ ...current, [active.index]: result.card })); }
     catch (_) { setRecallError('Could not save your review. Check your connection and try again.'); setRecallSaving(false); return; }
+    if (cueUsed) { setNeedsReview((current) => new Set([...current, active.index])); setRemembered((current) => { const next = new Set(current); next.delete(active.index); return next; }); move(1); setRecallSaving(false); return; }
     setRemembered((current) => new Set([...current, active.index]));
     setNeedsReview((current) => { const next = new Set(current); next.delete(active.index); return next; });
-    if (reviewMode) { if (available.length === 1) { setReviewMode(false); setCard(0); } else setCard((current) => current % (available.length - 1)); setShowAnswer(false); }
+    if (reviewMode) { if (available.length === 1) { setReviewMode(false); setCard(0); } else setCard((current) => current % (available.length - 1)); setShowAnswer(false); setCueUsed(false); }
     else move(1);
     setRecallSaving(false);
   };
@@ -92,14 +95,16 @@ export default function CSStudyResources() {
     <section className="revision-tool">
       <h3>Revision flashcards</h3>
       <p>Try to answer before revealing the explanation. These original suggested answers are not official mark schemes; adapt them to the question.</p>
-      <label>Flashcard topic <select disabled={recallSaving} value={topicFilter} onChange={(event) => { setTopicFilter(event.target.value); setReviewMode(false); setCard(0); setShowAnswer(false); }}><option>All topics</option>{[...new Set(CS_FLASHCARDS.map((item) => item[0]))].sort().map((name) => <option key={name}>{name}</option>)}</select></label>
-      <button type="button" className="study-secondary" disabled={recallSaving || (!reviewMode && reviewableCount === 0)} onClick={() => { setReviewMode((current) => !current); setCard(0); setShowAnswer(false); }}>{reviewMode ? 'Return to all cards' : `Review missed cards (${reviewableCount})`}</button>
-      <button type="button" className="study-secondary" disabled={recallSaving || !dueIndices.length} onClick={() => { setCard(dueIndices.find((index) => index > card) ?? dueIndices[0]); setShowAnswer(false); }}>Go to next due card ({dueIndices.length})</button>
+      <label>Flashcard topic <select disabled={recallSaving} value={topicFilter} onChange={(event) => { setTopicFilter(event.target.value); setReviewMode(false); setCard(0); setShowAnswer(false); setCueUsed(false); }}><option>All topics</option>{[...new Set(CS_FLASHCARDS.map((item) => item[0]))].sort().map((name) => <option key={name}>{name}</option>)}</select></label>
+      <button type="button" className="study-secondary" disabled={recallSaving || (!reviewMode && reviewableCount === 0)} onClick={() => { setReviewMode((current) => !current); setCard(0); setShowAnswer(false); setCueUsed(false); }}>{reviewMode ? 'Return to all cards' : `Review missed cards (${reviewableCount})`}</button>
+      <button type="button" className="study-secondary" disabled={recallSaving || !dueIndices.length} onClick={() => { setCard(dueIndices.find((index) => index > card) ?? dueIndices[0]); setShowAnswer(false); setCueUsed(false); }}>Go to next due card ({dueIndices.length})</button>
       <small>{topic} · {card + 1} of {available.length} · {remembered.size} remembered · {needsReview.size} to revisit</small>
       <strong>{question}</strong>
+      {!showAnswer && <FadingCue key={active.index} topic={topic} answer={answer} level={schedule[active.index]?.level || 0} onUse={() => setCueUsed(true)} />}
       {schedule[active.index]?.dueAt && <small>Next suggested review: {new Date(schedule[active.index].dueAt).toLocaleString()}</small>}
       {showAnswer && <p role="status">{answer}</p>}
-      <div className="study-actions"><button type="button" className="study-secondary" disabled={recallSaving} onClick={() => move(-1)}>Previous</button><button type="button" className="study-primary" disabled={recallSaving} onClick={() => setShowAnswer(!showAnswer)}>{showAnswer ? 'Hide answer' : 'Show answer'}</button>{showAnswer && <><button type="button" className="study-secondary" disabled={!recallReady || recallSaving} onClick={markRemembered}>I remembered this</button><button type="button" className="study-secondary" disabled={!recallReady || recallSaving} onClick={markForReview}>Review again later</button></>}<button type="button" className="study-secondary" disabled={recallSaving} onClick={() => move(1)}>Next</button></div>
+      <div className="study-actions"><button type="button" className="study-secondary" disabled={recallSaving} onClick={() => move(-1)}>Previous</button><button type="button" className="study-primary" disabled={recallSaving} onClick={() => setShowAnswer(!showAnswer)}>{showAnswer ? 'Hide answer' : 'Show answer'}</button>{showAnswer && <><button type="button" className="study-secondary" disabled={!recallReady || recallSaving} onClick={markRemembered}>{cueUsed ? 'Remembered with a cue' : 'I remembered this'}</button><button type="button" className="study-secondary" disabled={!recallReady || recallSaving} onClick={markForReview}>Review again later</button></>}<button type="button" className="study-secondary" disabled={recallSaving} onClick={() => move(1)}>Next</button></div>
+      {cueUsed && <small>Cued recall is scheduled for another review; it does not increase your independent recall level.</small>}
       {recallError && <p role="alert">{recallError}</p>}
       <small>Review progress is saved to your account. Suggested intervals increase as you remember a card; missed cards are suggested again after 10 minutes.</small>
     </section>
