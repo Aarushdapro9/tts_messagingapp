@@ -1,0 +1,28 @@
+.revision-tool.cs-deck { box-sizing: border-box; display: flex; flex-direction: column; align-items: stretch; gap: 16px; width: 100%; max-width: 900px; min-width: 0; padding: clamp(18px, 3vw, 28px); border: 1px solid var(--study-line, #3c485c); border-radius: 22px; background: var(--study-surface, #191d2b); color: var(--study-text, #f2f5fc); }
+.cs-presentations select { box-sizing: border-box; width: min(100%, 420px); min-height: 44px; padding: 8px 12px; border: 1px solid #697996; border-radius: 9px; background: #121a29; color: #f7f9ff; color-scheme: dark; }
+.cs-presentations select option { background: #121a29; color: #f7f9ff; }
+.cs-deck-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap; }
+.cs-deck-heading h3 { margin: 5px 0; font-size: 1.5rem; }
+.cs-deck-heading p, .cs-deck > small { color: var(--study-muted, #b4bfd0); }
+.cs-deck-eyebrow { font-size: .68rem; font-weight: 800; letter-spacing: .1em; }
+.cs-deck-heading select { min-width: min(210px, 100%); }
+.cs-deck-heading select { box-sizing: border-box; min-height: 42px; padding: 8px 12px; border: 1px solid #697996; border-radius: 9px; background: #121a29; color: #f7f9ff; }
+.cs-deck-progress, .cs-deck-navigation { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.cs-deck-progress { font-size: .85rem; font-weight: 700; }
+.cs-deck-track { height: 5px; background: #475268; border-radius: 99px; overflow: hidden; }
+.cs-deck-track span { display: block; height: 100%; background: #6e9dff; transition: width .2s ease; }
+.revision-tool .cs-flashcard { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; width: 100%; min-height: clamp(220px, 32vw, 340px); padding: 54px 28px; border: 1px solid #62728b; border-radius: 18px; background: #242c40; color: #f7f9ff; cursor: pointer; text-align: center; box-shadow: 0 10px 25px #0002; }
+.revision-tool .cs-flashcard:hover { border-color: #8db4ff; background: #2a354d; }
+.cs-flashcard:focus-visible { outline: 3px solid #83aaff; outline-offset: 3px; }
+.cs-flashcard-side, .cs-flashcard-flip { position: absolute; color: #becbe0; font-size: .72rem; font-weight: 700; letter-spacing: .08em; }
+.cs-flashcard-side { top: 22px; left: 24px; }
+.cs-flashcard-flip { bottom: 20px; letter-spacing: 0; }
+.cs-flashcard-content { max-width: 42rem; font-size: clamp(1.15rem, 2.1vw, 1.7rem); line-height: 1.45; font-weight: 650; overflow-wrap: anywhere; }
+.cs-deck-navigation { justify-content: center; }
+.cs-deck-navigation > span { min-width: 58px; text-align: center; font-variant-numeric: tabular-nums; }
+.cs-deck-navigation button { min-width: 0; padding: 10px 8px; font-size: .85rem; white-space: nowrap; }
+.cs-deck-rating { display: grid; justify-items: center; gap: 10px; }
+.cs-deck-review { display: flex; flex-wrap: wrap; gap: 10px; }
+.cs-deck .fading-cue { align-self: center; text-align: center; }
+@media (max-width: 600px) { .revision-tool.cs-deck { padding: 16px; border-radius: 16px; } .cs-deck-heading { align-items: stretch; } .cs-deck-heading label, .cs-deck-heading select { width: 100%; } .revision-tool .cs-flashcard { min-height: 230px; padding: 52px 18px; } .cs-deck-navigation button { flex: 1; } .cs-deck-review button { width: 100%; } }
+@media (prefers-reduced-motion: reduce) { .cs-deck-track span { transition: none; } }

@@ -1,5 +1,6 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import JSZip from 'jszip';
 import CSStudyResources, { CS_FLASHCARDS } from './CSStudyResources';
 import { getCsPresentations, getCsRecall, saveCsRecall } from '../apis/study';
 
@@ -56,4 +57,36 @@ test('cued recall is scheduled for review rather than independent mastery', asyn
   fireEvent.click(button);
   expect(await screen.findByRole('button', { name: 'Review missed cards (1)' })).toBeEnabled();
   expect(saveCsRecall).toHaveBeenCalledWith(0, false);
+});
+
+test('flip card and keyboard navigation keep answers hidden until flipped', async () => {
+  getCsPresentations.mockResolvedValue({ presentations: [] });
+  render(<CSStudyResources />);
+  await screen.findByText('Computer Science presentations');
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Show answer' }), { key: 'ArrowRight' });
+  expect(screen.getByText(CS_FLASHCARDS[1][1])).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
+  expect(screen.getByText(CS_FLASHCARDS[1][2])).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Hide answer' }));
+  expect(screen.queryByText(CS_FLASHCARDS[1][2])).not.toBeInTheDocument();
+});
+
+test('opens presentations from the archive and reuses the download', async () => {
+  getCsPresentations.mockResolvedValue({ presentations: [{ id: '01', title: 'First' }, { id: '02', title: 'Second' }] });
+  const originalFetch = global.fetch;
+  const originalCreate = URL.createObjectURL;
+  const originalRevoke = URL.revokeObjectURL;
+  global.fetch = jest.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new ArrayBuffer(1) });
+  URL.createObjectURL = jest.fn().mockReturnValue('blob:test');
+  URL.revokeObjectURL = jest.fn();
+  const file = jest.fn(() => ({ async: async () => new Uint8Array([37, 80, 68, 70]) }));
+  const zip = jest.spyOn(JSZip, 'loadAsync').mockResolvedValue({ file });
+  const { unmount } = render(<CSStudyResources />);
+  await screen.findByRole('option', { name: 'First' });
+  fireEvent.change(screen.getByLabelText('Presentation'), { target: { value: '01' } });
+  expect(await screen.findByTitle('Computer Science presentation')).toHaveAttribute('src', 'blob:test');
+  fireEvent.change(screen.getByLabelText('Presentation'), { target: { value: '02' } });
+  await waitFor(() => expect(file).toHaveBeenCalledWith('02.pdf'));
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  unmount(); zip.mockRestore(); global.fetch = originalFetch; URL.createObjectURL = originalCreate; URL.revokeObjectURL = originalRevoke;
 });

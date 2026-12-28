@@ -1,7 +1,29 @@
 import { useEffect, useState } from 'react';
+import JSZip from 'jszip';
 import { getCsPresentation, getCsPresentations, getCsRecall, saveCsRecall } from '../apis/study';
 import { CS_RECALL } from './CSRecall.mjs';
 import FadingCue from './FadingCue';
+import './csFlashcards.css';
+
+const CS_ARCHIVE_URL = `${process.env.PUBLIC_URL || ''}/computer-science/cs-presentations.zip`;
+let archivePromise;
+
+async function openPresentation(id) {
+  if (!/^\d{2}$/.test(id)) throw new Error('Invalid presentation.');
+  try {
+    if (!archivePromise) archivePromise = fetch(CS_ARCHIVE_URL).then((response) => {
+      if (!response.ok) throw new Error('Presentation archive is unavailable.');
+      return response.arrayBuffer();
+    }).then((buffer) => JSZip.loadAsync(buffer)).catch((error) => { archivePromise = null; throw error; });
+    const archive = await archivePromise;
+    const file = archive.file(`${id}.pdf`);
+    if (!file) throw new Error('Presentation not found in archive.');
+    return new Blob([await file.async('uint8array')], { type: 'application/pdf' });
+  } catch (_) {
+    // Also support the private local library during development.
+    return getCsPresentation(id);
+  }
+}
 
 // Original prompts and suggested points, informed by the supplied slides.
 // These are revision aids, not quotations from official mark schemes.
@@ -62,7 +84,7 @@ export default function CSStudyResources() {
     if (!selected) return undefined;
     let active = true; let objectUrl = '';
     setLoading(true); setError(''); setPdfUrl('');
-    getCsPresentation(selected).then((blob) => { if (!active) return; objectUrl = URL.createObjectURL(blob); setPdfUrl(objectUrl); }).catch(() => { if (active) setError('This presentation is unavailable on this server.'); }).finally(() => { if (active) setLoading(false); });
+    openPresentation(selected).then((blob) => { if (!active) return; objectUrl = URL.createObjectURL(blob); setPdfUrl(objectUrl); }).catch(() => { if (active) setError('Could not open the presentation. Check your connection and try again.'); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [selected]);
   const available = CS_FLASHCARDS.map((item, index) => ({ item, index })).filter(({ item, index }) => (topicFilter === 'All topics' || item[0] === topicFilter) && (!reviewMode || needsReview.has(index)));
@@ -84,29 +106,28 @@ export default function CSStudyResources() {
   };
   const markForReview = async () => { setRecallSaving(true); setRecallError(''); try { const result = await saveCsRecall(active.index, false); setSchedule((current) => ({ ...current, [active.index]: result.card })); setNeedsReview((current) => new Set([...current, active.index])); setRemembered((current) => { const next = new Set(current); next.delete(active.index); return next; }); move(1); } catch (_) { setRecallError('Could not save your review. Check your connection and try again.'); } finally { setRecallSaving(false); } };
   return <>
-    <section className="revision-tool">
+    <section className="revision-tool cs-presentations">
       <h3>Computer Science presentations</h3>
       <p>Open the supplied presentations, including their original diagrams.</p>
+      <small>The public presentation archive downloads on first use (about 37 MB).</small>
       <label>Presentation <select value={selected} onChange={(event) => setSelected(event.target.value)}><option value="">Choose a presentation</option>{presentations.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
       {loading && <p role="status">Opening presentation…</p>}
       {error && <p role="alert">{error}</p>}
       {pdfUrl && <><a href={pdfUrl} target="_blank" rel="noreferrer">Open presentation full screen</a><iframe title="Computer Science presentation" src={pdfUrl} style={{ width: '100%', height: 'min(75vh, 800px)', border: 0 }} /></>}
     </section>
-    <section className="revision-tool">
-      <h3>Revision flashcards</h3>
-      <p>Try to answer before revealing the explanation. These original suggested answers are not official mark schemes; adapt them to the question.</p>
-      <label>Flashcard topic <select disabled={recallSaving} value={topicFilter} onChange={(event) => { setTopicFilter(event.target.value); setReviewMode(false); setCard(0); setShowAnswer(false); setCueUsed(false); }}><option>All topics</option>{[...new Set(CS_FLASHCARDS.map((item) => item[0]))].sort().map((name) => <option key={name}>{name}</option>)}</select></label>
-      <button type="button" className="study-secondary" disabled={recallSaving || (!reviewMode && reviewableCount === 0)} onClick={() => { setReviewMode((current) => !current); setCard(0); setShowAnswer(false); setCueUsed(false); }}>{reviewMode ? 'Return to all cards' : `Review missed cards (${reviewableCount})`}</button>
-      <button type="button" className="study-secondary" disabled={recallSaving || !dueIndices.length} onClick={() => { setCard(dueIndices.find((index) => index > card) ?? dueIndices[0]); setShowAnswer(false); setCueUsed(false); }}>Go to next due card ({dueIndices.length})</button>
-      <small>{topic} · {card + 1} of {available.length} · {remembered.size} remembered · {needsReview.size} to revisit</small>
-      <strong>{question}</strong>
+    <section className="revision-tool cs-deck" aria-label="Computer Science flashcards" onKeyDown={(event) => { if (recallSaving || /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return; if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); move(event.key === 'ArrowLeft' ? -1 : 1); } }}>
+      <div className="cs-deck-heading"><div><p className="cs-deck-eyebrow">COMPUTER SCIENCE · ACTIVE RECALL</p><h3>Flashcards</h3><p>Think of your answer, then flip the card.</p></div><label>Topic <select aria-label="Flashcard topic" disabled={recallSaving} value={topicFilter} onChange={(event) => { setTopicFilter(event.target.value); setReviewMode(false); setCard(0); setShowAnswer(false); setCueUsed(false); }}><option>All topics</option>{[...new Set(CS_FLASHCARDS.map((item) => item[0]))].sort().map((name) => <option key={name}>{name}</option>)}</select></label></div>
+      <div className="cs-deck-progress"><span>{reviewMode ? 'Reviewing missed cards' : topic}</span><span>{card + 1} / {available.length}</span></div>
+      <div className="cs-deck-track" role="progressbar" aria-label="Cards viewed" aria-valuemin={1} aria-valuemax={available.length} aria-valuenow={card + 1}><span style={{ width: `${((card + 1) / available.length) * 100}%` }} /></div>
+      <button type="button" className={`cs-flashcard ${showAnswer ? 'is-answer' : ''}`} disabled={recallSaving} aria-label={showAnswer ? 'Hide answer' : 'Show answer'} onClick={() => setShowAnswer(!showAnswer)}><span className="cs-flashcard-side">{showAnswer ? 'ANSWER' : 'QUESTION'}</span><span className="cs-flashcard-content">{showAnswer ? answer : question}</span><span className="cs-flashcard-flip">{showAnswer ? 'Tap to see question' : 'Tap to flip'}</span></button>
+      <div className="cs-deck-navigation"><button type="button" className="study-secondary" aria-label="Previous" disabled={recallSaving} onClick={() => move(-1)}>← Previous</button><span>{card + 1} / {available.length}</span><button type="button" className="study-secondary" aria-label="Next" disabled={recallSaving} onClick={() => move(1)}>Next →</button></div>
       {!showAnswer && <FadingCue key={active.index} topic={topic} answer={answer} level={schedule[active.index]?.level || 0} onUse={() => setCueUsed(true)} />}
-      {schedule[active.index]?.dueAt && <small>Next suggested review: {new Date(schedule[active.index].dueAt).toLocaleString()}</small>}
-      {showAnswer && <p role="status">{answer}</p>}
-      <div className="study-actions"><button type="button" className="study-secondary" disabled={recallSaving} onClick={() => move(-1)}>Previous</button><button type="button" className="study-primary" disabled={recallSaving} onClick={() => setShowAnswer(!showAnswer)}>{showAnswer ? 'Hide answer' : 'Show answer'}</button>{showAnswer && <><button type="button" className="study-secondary" disabled={!recallReady || recallSaving} onClick={markRemembered}>{cueUsed ? 'Remembered with a cue' : 'I remembered this'}</button><button type="button" className="study-secondary" disabled={!recallReady || recallSaving} onClick={markForReview}>Review again later</button></>}<button type="button" className="study-secondary" disabled={recallSaving} onClick={() => move(1)}>Next</button></div>
+      {showAnswer && <div className="cs-deck-rating"><p>How did you do?</p><div className="study-actions"><button type="button" className="study-secondary" disabled={!recallReady || recallSaving} onClick={markForReview}>Review again later</button><button type="button" className="study-primary" disabled={!recallReady || recallSaving} onClick={markRemembered}>{cueUsed ? 'Remembered with a cue' : 'I remembered this'}</button></div></div>}
+      <div className="cs-deck-review"><button type="button" className="study-secondary" disabled={recallSaving || (!reviewMode && reviewableCount === 0)} onClick={() => { setReviewMode((current) => !current); setCard(0); setShowAnswer(false); setCueUsed(false); }}>{reviewMode ? 'Return to all cards' : `Review missed cards (${reviewableCount})`}</button><button type="button" className="study-secondary" disabled={recallSaving || !dueIndices.length} onClick={() => { setCard(dueIndices.find((index) => index > card) ?? dueIndices[0]); setShowAnswer(false); setCueUsed(false); }}>Go to next due card ({dueIndices.length})</button></div>
+      <small>{remembered.size} remembered · {needsReview.size} to revisit{schedule[active.index]?.dueAt && ` · Next review: ${new Date(schedule[active.index].dueAt).toLocaleString()}`}</small>
       {cueUsed && <small>Cued recall is scheduled for another review; it does not increase your independent recall level.</small>}
       {recallError && <p role="alert">{recallError}</p>}
-      <small>Review progress is saved to your account. Suggested intervals increase as you remember a card; missed cards are suggested again after 10 minutes.</small>
+      <small>Your progress is saved to your account. These are original suggested answers, not official mark schemes. Use the left and right arrow keys to move between cards.</small>
     </section>
   </>;
 }
