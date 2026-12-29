@@ -2,7 +2,9 @@ import { getDatabase, updateDatabase } from '../storage/store.js';
 import { randomUUID } from 'crypto';
 import { access } from 'node:fs/promises';
 import { csPresentations, csPresentationPath } from '../services/csPresentations.js';
-import { updateRecallCard } from '../services/csRecall.js';
+import { updateRecallCard, updateRecallRating } from '../services/csRecall.js';
+import { CS_PACK_IDS } from '../services/csPackIds.js';
+import { validateCsExam } from '../services/csExam.js';
 import { isOwnerEmail } from '../middleware/user.js';
 import {
   AW4_MOCK_CURRICULUM,
@@ -113,17 +115,48 @@ export const getCsRecall = async (req, res) => {
   } catch (error) { return res.status(error.status || 403).json({ message: error.message }); }
 };
 
+export const getCsExam = async (req, res) => {
+  try {
+    const platform = studyPlatform(await getDatabase());
+    membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
+    res.set('Cache-Control', 'private, no-store');
+    return res.json(platform.csExamProgress?.[req.rootUserId] || { revision: 0, active: null, history: [] });
+  } catch (error) { return res.status(error.status || 403).json({ message: error.message }); }
+};
+
+export const saveCsExam = async (req, res) => {
+  try {
+    const session = validateCsExam(req.body.session);
+    if (!Number.isSafeInteger(req.body.revision) || req.body.revision < 0) throw new Error('Invalid revision.');
+    const result = await updateDatabase((database) => {
+      const platform = studyPlatform(database);
+      membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
+      platform.csExamProgress ||= {};
+      const current = platform.csExamProgress[req.rootUserId] || { revision: 0, active: null, history: [] };
+      if (current.revision !== req.body.revision) { const error = new Error('This exam changed on another device. Reload before editing.'); error.status = 409; throw error; }
+      if (session.status === 'complete' && current.history.some((item) => item.id === session.id)) throw new Error('This session has already been submitted.');
+      const history = session.status === 'complete' ? [session, ...current.history].slice(0, 20) : current.history;
+      const next = { revision: current.revision + 1, active: session.status === 'active' ? session : null, history };
+      platform.csExamProgress[req.rootUserId] = next;
+      return next;
+    });
+    return res.json(result);
+  } catch (error) { return res.status(error.status || 400).json({ message: error.message || 'Unable to save exam.' }); }
+};
+
 export const saveCsRecall = async (req, res) => {
   try {
     const id = String(req.params.id || '');
-    if (!/^(0|[1-9]\d{0,2})$/.test(id) || Number(id) > 168 || typeof req.body.remembered !== 'boolean') return res.status(400).json({ message: 'Invalid flashcard review.' });
+    const legacy = /^(0|[1-9]\d{0,2})$/.test(id) && Number(id) <= 168 && typeof req.body.remembered === 'boolean';
+    const packCard = CS_PACK_IDS.has(id) && ['again', 'hard', 'good', 'easy'].includes(req.body.rating);
+    if (!legacy && !packCard) return res.status(400).json({ message: 'Invalid flashcard review.' });
     const card = await updateDatabase((database) => {
       const platform = studyPlatform(database);
       membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
       platform.csRecallProgress ||= {};
       platform.csRecallProgress[req.rootUserId] ||= {};
       const cards = platform.csRecallProgress[req.rootUserId];
-      cards[id] = updateRecallCard(cards[id], req.body.remembered);
+      cards[id] = legacy ? updateRecallCard(cards[id], req.body.remembered) : updateRecallRating(cards[id], req.body.rating);
       return cards[id];
     });
     return res.json({ card });

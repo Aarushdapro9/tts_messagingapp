@@ -1,8 +1,17 @@
 import { render, screen } from '@testing-library/react';
 import App from './App';
-
-test('renders learn react link', () => {
+jest.mock('./pages/Login', () => () => <div>Messaging login</div>);
+jest.mock('./pages/Regsiter', () => () => <div>Messaging registration</div>);
+jest.mock('./pages/Home', () => () => <div>Messages</div>);
+jest.mock('./components/Start', () => () => <div>Start</div>);
+jest.mock('./pages/Admin', () => () => <div>Admin</div>);
+jest.mock('./pages/PublicGames', () => () => <div>Games</div>);
+jest.mock('./pages/Quest9', () => () => <div>Quest 9</div>);
+jest.mock('./pages/StudyPlatform', () => () => <div>Study workspace</div>);
+jest.mock('./pages/StudyLogin', () => () => <div>Study login</div>);
+jest.mock('./pages/StudyRegister', () => () => <div>Study registration</div>);
+test.each([['/study/login','Study login'], ['/study/register','Study registration'], ['/study/subjects','Study workspace'], ['/quest-9','Quest 9']])('routes %s to its page', (path, label) => {
+  window.history.pushState({}, '', path);
   render(<App />);
-  const linkElement = screen.getByText(/learn react/i);
-  expect(linkElement).toBeInTheDocument();
+  expect(screen.getByText(label)).toBeInTheDocument();
 });

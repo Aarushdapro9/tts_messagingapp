@@ -1,0 +1,8 @@
+import { useState } from 'react';
+import { checkCalculation, importedCalculation } from './csCalculations.mjs';
+export default function CSImportedCalculation({ card, onReview }) {
+ const exercise = importedCalculation(card), [answer,setAnswer]=useState(''), [overflow,setOverflow]=useState(''), [extra,setExtra]=useState(''), [result,setResult]=useState(null), [recorded,setRecorded]=useState(false), [saving,setSaving]=useState(false);
+ if (!exercise) return null;
+ const check = async () => { const next=checkCalculation(exercise,answer,overflow,extra); setResult(next); if(next.valid && !recorded && !saving) { setSaving(true); try { if (await onReview(next.correct ? 'good':'again')) setRecorded(true); } finally { setSaving(false); } } };
+ return <div className="cs-centre-exercise"><p>Check your final answer (working is self-assessed). {exercise.hint}</p><label>{exercise.format==='multi'?'8-bit binary answer':exercise.format==='location'?'Location of the error':'Calculated answer'}<input value={answer} onChange={(event)=>setAnswer(event.target.value)} /></label>{exercise.format==='multi' && <label>Denary answer<input value={extra} onChange={(event)=>setExtra(event.target.value)} /></label>}{(exercise.format==='overflow'||exercise.format==='location') && <label>{exercise.format==='overflow'?'Overflow?':'Flip this bit?'}<select value={overflow} onChange={(event)=>setOverflow(event.target.value)}><option value="">Choose</option><option value="yes">Yes</option><option value="no">No</option></select></label>}<button type="button" disabled={saving} onClick={check}>Check final answer</button>{result && <p role="status">{result.message}</p>}</div>;
+}

@@ -7,6 +7,10 @@ import {
 import { ComputerSciencePractice, MathsPractice } from '../revision/tools.jsx';
 import CSExtra from '../revision/CSExtra.jsx';
 import CSStudyResources from '../revision/CSStudyResources.jsx';
+import CSRevisionCentre from '../revision/CSRevisionCentre.jsx';
+import CSDiagrams from '../revision/CSDiagrams.jsx';
+import CSCalculationDrill from '../revision/CSCalculationDrill.jsx';
+import CSProcessExam from '../revision/CSProcessExam.jsx';
 import HistoryPractice from '../revision/HistoryPractice.jsx';
 import GeographyWorkspace from '../revision/GeographyWorkspace.jsx';
 import BusinessWorkspace from '../revision/BusinessWorkspace.jsx';
@@ -258,6 +262,10 @@ function HistoryTools() {
 export function ComputerScienceWorkspace() {
   return <div className="revision-workspace">
     <section className="revision-tool"><h3>Cambridge IGCSE Computer Science (0478)</h3><p>Original practice for the 2026–2028 syllabus. Paper 1 covers computer systems; Paper 2 covers algorithms, programming and logic. These questions are not official past papers.</p><a href="https://www.cambridgeinternational.org/Images/697167-2026-2028-syllabus.pdf" target="_blank" rel="noreferrer">View the official syllabus</a></section>
+    <CSRevisionCentre />
+    <CSDiagrams />
+    <CSCalculationDrill />
+    <CSProcessExam />
     <CSStudyResources />
     <ComputerScienceTools />
     <ComputerSciencePractice />

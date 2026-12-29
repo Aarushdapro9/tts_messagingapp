@@ -30,6 +30,9 @@ export const getCsPresentations = () => client().get('/revision/computer-science
 export const getCsPresentation = (id) => client().get(`/revision/computer-science/presentations/${encodeURIComponent(id)}`, { responseType: 'blob' }).then((response) => response.data);
 export const getCsRecall = () => client().get('/revision/computer-science/recall').then((response) => response.data);
 export const saveCsRecall = (id, remembered) => client().put(`/revision/computer-science/recall/${id}`, { remembered }).then((response) => response.data);
+export const rateCsPackCard = (id, rating) => client().put(`/revision/computer-science/recall/${encodeURIComponent(id)}`, { rating }).then((response) => response.data);
+export const getCsExam = () => client().get('/revision/computer-science/exam').then((response) => response.data);
+export const saveCsExam = (session, revision) => client().put('/revision/computer-science/exam', { session, revision }).then((response) => response.data);
 export const studyStatus = () =>
   client()
     .get('/status')
