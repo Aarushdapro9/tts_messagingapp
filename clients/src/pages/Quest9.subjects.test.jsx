@@ -1,6 +1,6 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { Subjects } from './Quest9';
+import { Subjects, ownerRevisionSubjects } from './Quest9';
 
 jest.mock('axios', () => ({ create: jest.fn() }));
 
@@ -13,4 +13,15 @@ test('owner subjects provide revision links without changing grades or topics', 
   expect(onSelect.mock.calls).toEqual([['Mathematics'], ['History']]);
   expect(persist).not.toHaveBeenCalled();
   expect(screen.getByDisplayValue('8')).toBeInTheDocument();
+});
+
+test('owner can open all curriculum and available tool subjects without changing their study plan', () => {
+  const topics = [{ id: '1', subject: 'Mathematics', mastery: 'learning' }];
+  const study = { state: { profile: { subjects: ['Mathematics'] } }, curriculum: { subjects: [{ subject: 'Geography' }, { subject: 'Music' }, { subject: 'Mathematics' }] } };
+  const subjects = ownerRevisionSubjects(topics, study);
+  expect(subjects).toEqual(expect.arrayContaining(['Mathematics', 'Geography', 'Music', 'History', 'Computer Science', 'Business', 'Further Mathematics']));
+  expect(subjects.filter((subject) => subject === 'Mathematics')).toHaveLength(1);
+  expect(topics).toEqual([{ id: '1', subject: 'Mathematics', mastery: 'learning' }]);
+  expect(study.state.profile.subjects).toEqual(['Mathematics']);
+  expect(ownerRevisionSubjects([], null)).toEqual(expect.arrayContaining(['History', 'Geography', 'Computer Science']));
 });

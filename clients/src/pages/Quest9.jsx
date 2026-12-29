@@ -13,6 +13,13 @@ import './quest9-premium.css';
 
 const NAV = ['Overview', "Today's Quests", 'Timetable', 'Campaign', 'Skill Trees', 'Boss Battles', 'Subjects', 'Computer Science', 'Economics Quiz', 'Science Revision', 'Analytics', 'Error Log', 'Resource Library', 'Achievements', 'Settings'];
 const MASTERY = ['unexplored', 'learning', 'practising', 'confident', 'mastered', 'review due'];
+const OWNER_TOOL_SUBJECTS = ['Biology', 'Chemistry', 'Physics', 'Economics', 'Mathematics', 'Further Mathematics', 'Computer Science', 'History', 'Geography', 'Business', 'English Language'];
+export const ownerRevisionSubjects = (topics = [], study = null) => [...new Set([
+  ...topics.map((topic) => topic.subject),
+  ...(study?.state?.profile?.subjects || []),
+  ...(study?.curriculum?.subjects || []).map((entry) => entry.subject),
+  ...OWNER_TOOL_SUBJECTS,
+].filter(Boolean))];
 const fmtDate = (date) => new Intl.DateTimeFormat('en-SG', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${date}T12:00:00`));
 const minutes = (value) => `${Math.floor(value / 60)}h ${value % 60}m`;
 const todayValue = () => { const now = new Date(); return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10); };
@@ -68,7 +75,7 @@ function Quest9() {
   const importProgress = (event) => { const file = event.target.files?.[0]; if (!file) return; const reader = new FileReader(); reader.onload = () => { try { const next = JSON.parse(String(reader.result)); if (!Array.isArray(next.quests) || !Array.isArray(next.topics)) throw new Error(); persist(next, 'Quest 9 progress restored.'); } catch { toast.error('That is not a valid Quest 9 backup.'); } }; reader.readAsText(file); };
   if (!state || !summary) return <main className='quest9-loading'>Preparing your owner workspace…</main>;
   const subjects = [...new Set(state.topics.map((topic) => topic.subject))];
-  const ownerSubjects = [...new Set([...subjects, ...(ownerStudy?.state?.profile?.subjects || []), 'History'])];
+  const ownerSubjects = ownerRevisionSubjects(state.topics, ownerStudy);
   const subjectTopics = state.topics.filter((topic) => topic.subject === selectedSubject);
   const ownerCurriculum = subjectTopics.length ? { subjects: [{ subject: selectedSubject, units: subjectTopics.map((topic) => ({ id: topic.id, name: topic.name })) }] } : ownerStudy?.curriculum;
   const ownerTopicProgress = Object.fromEntries(subjectTopics.map((topic) => [topic.id, topic.mastery === 'unexplored' ? 'unstarted' : ['confident', 'mastered', 'review due'].includes(topic.mastery) ? 'review' : 'learning']));
