@@ -55,6 +55,16 @@
   color: var(--theme-text);
 }
 
+/* Native menus must use the same foreground and surface as the active theme. */
+.themed-app select,
+.themed-app select option {
+  background-color: var(--theme-sidebar);
+  color: var(--theme-text);
+}
+.themed-app :where(p, h1, h2, h3, h4, li, label, summary) {
+  overflow-wrap: anywhere;
+}
+
 .themed-app .chat-header {
   background-color: var(--theme-header) !important;
   color: var(--theme-text);

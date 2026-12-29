@@ -25,3 +25,10 @@
  .study-page.study-landing{background:var(--q9-canvas)}.study-plan-grid .study-card,.study-onboarding,.study-page .study-commitment-form{background:var(--q9-panel);border-color:var(--q9-border);color:var(--q9-text)}.study-onboarding input,.study-onboarding select,.study-onboarding textarea{background:#fff;color:var(--q9-text);border-color:#aebfb5}.study-onboarding .study-subject-picker label{background:#f3f7f4;border-color:var(--q9-border);color:var(--q9-text)}.study-onboarding .study-subject-picker label.selected{background:#dcefe4;border-color:#76a88d}.study-onboarding small{color:var(--q9-muted)}
  .study-onboarding .study-form-grid label{color:var(--q9-text)}
 }
+
+/* Shared controls and wrapping for readable study pages. */
+.study-page select{max-width:100%;background-color:var(--q9-panel,#121a29);color:var(--q9-text,#f7f9ff);color-scheme:dark}
+.study-page select option{background:var(--q9-panel,#121a29);color:var(--q9-text,#f7f9ff)}
+.study-main :where(p,h1,h2,h3,h4,h5,li,legend,label,summary,button){overflow-wrap:anywhere}
+.study-main :where(button){max-width:100%}
+@media(prefers-color-scheme:light){.study-page select{color-scheme:light}}
