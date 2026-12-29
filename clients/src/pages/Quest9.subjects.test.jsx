@@ -25,3 +25,13 @@ test('owner can open all curriculum and available tool subjects without changing
   expect(study.state.profile.subjects).toEqual(['Mathematics']);
   expect(ownerRevisionSubjects([], null)).toEqual(expect.arrayContaining(['History', 'Geography', 'Computer Science']));
 });
+
+test('owner can find and open an additional subject by name', () => {
+  const onSelect = jest.fn();
+  render(<Subjects subjects={['Mathematics', 'History', 'Geography']} state={{ topics: [], subjects: [] }} persist={jest.fn()} onSelect={onSelect} />);
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Find a subject' }), { target: { value: 'geo' } });
+  expect(screen.getByText('Geography')).toBeInTheDocument();
+  expect(screen.queryByText('History')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Open revision' }));
+  expect(onSelect).toHaveBeenCalledWith('Geography');
+});
