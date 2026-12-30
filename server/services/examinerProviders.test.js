@@ -22,3 +22,10 @@ test('falls back only on temporary failure after consent and reservation',async(
  await assert.rejects(runExaminerWithFallback({providers,consent:false,reserve:async()=>{},estimate}),/Consent/);
  await assert.rejects(runExaminerWithFallback({providers,consent:true,reserve:async()=>{},estimate:async()=>{throw new Error('invalid');}}),/invalid/);
 });
+
+test('does not call a provider if quota reservation fails',async()=>{
+ let calls=0;
+ const quotaError=new Error('Daily limit reached'); quotaError.status=429;
+ await assert.rejects(runExaminerWithFallback({providers:{cloudflare:async()=>{calls++;},groq:async()=>{calls++;}},consent:true,reserve:async()=>{throw quotaError;},estimate:async({provider})=>provider()}),/Daily limit/);
+ assert.equal(calls,0);
+});

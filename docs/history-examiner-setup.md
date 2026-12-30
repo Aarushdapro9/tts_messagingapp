@@ -31,8 +31,16 @@ reservations and fails closed without it. The application reserves at most
 consumes another reservation. Other applications using the same provider
 account are outside these limits.
 
-The feature has been tested with simulated provider responses only. No paid
-usage, real provider calls or live marking accuracy checks have been performed.
+The examiner has been tested with simulated provider responses only. A separate
+non-personal Groq connectivity check succeeded, but did not test examiner output.
+No live examiner accuracy checks have been performed.
 Feedback is saved with the student's account and self-marking remains available.
 Real provider verification, independent benchmarking, official question-specific
 rubrics, answer resubmission and an Ollama integration remain outstanding.
+
+For preview acceptance, use an isolated database and confirm the provider plan
+and provider-side spending controls before running non-personal test responses.
+The application call quota does not track other consumers or guarantee zero cost.
+The preview must not use production student data. Do not enable student access
+until the question-specific rubrics and independently marked benchmarks have
+been reviewed. Official PPQs remain self-marked until authorised rubrics exist.

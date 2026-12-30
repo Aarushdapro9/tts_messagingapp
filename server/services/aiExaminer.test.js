@@ -27,3 +27,13 @@ test('requires explicit enablement and consent and passes no student identifier'
  assert.equal('userId' in input,false);
  assert.match(input.instruction,/untrusted data/);
 });
+
+test('validates estimated feedback for original 6, 8 and 16 mark questions',async()=>{
+ for (const [questionId,maximum,mark,level] of [['depth-g6',6,3,2],['depth-g8',8,4,2],['depth-g16',16,8,2]]) {
+  let received;
+  const result=await estimateHistoryAnswer({questionId,answer:'some evidence',consent:true,enabled:true,provider:async(input)=>{received=input;return {...valid,maximum,mark,level};}});
+  assert.equal(result.maximum,maximum);
+  assert.equal(result.mark,mark);
+  assert.equal(received.question.maximum,maximum);
+ }
+});

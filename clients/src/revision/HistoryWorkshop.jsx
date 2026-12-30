@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { historyTimeline } from './historyContent.mjs';
 import { historyExtraTimeline } from './historyExtra.mjs';
+import { historyExamPractice } from './historyExamPractice.mjs';
 import './historyWorkshop.css';
 
 const sources = [
@@ -40,6 +41,7 @@ export default function HistoryWorkshop({ initialDrafts = {}, onSave }) {
     <h3>History skills workshop</h3><p>Practise chronology, interpreting sources and planning an argument. {onSave ? 'Drafts save to your account.' : 'Drafts remain in this open page.'}</p>
     {saveStatus && <p role="status">{saveStatus}</p>}
     <label>Workshop topic <select value={topic} onChange={(event)=>changeTopic(event.target.value)}><option>Germany</option><option>Cold War</option><option>Russia</option></select></label>
+    <section><h4>GCSE-style questions</h4><p>Original practice inspired by Edexcel International GCSE History 4HI1. Any extracts are simulated; guidance is not an official mark scheme. Use the essay planner below to save a response.</p>{historyExamPractice.filter(item=>item.topic===topic).map(item=><article className="study-card" key={item.id}><h5>{item.format} · {item.marks} marks</h5>{item.source && <blockquote style={{whiteSpace:'pre-line'}}>{item.source}</blockquote>}<p>{item.prompt}</p><details><summary>Show indicative guidance</summary><ul>{item.guidance.map(point=><li key={point}>{point}</li>)}</ul></details></article>)}</section>
     <section><h4>Chronology challenge</h4><p>Select the events from earliest to latest. Events use different years so there is one correct order.</p>
       <div className="history-workshop-events">{challenge.slice().reverse().map((event)=><button type="button" className="study-secondary" key={event.id} disabled={selected.includes(event.id)} onClick={()=>setSelected([...selected,event.id])}>{event.event}</button>)}</div>
       <ol aria-label="Selected event order">{selected.map((id)=><li key={id}>{challenge.find((item)=>item.id===id)?.event}</li>)}</ol>
