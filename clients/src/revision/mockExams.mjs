@@ -190,3 +190,32 @@ export const verifiedMockExams = Object.freeze([
     duration: 75,
   },
 ]);
+
+// Compare calendar dates rather than local/UTC timestamps so a timezone change
+// cannot move a countdown by a day.
+export function calendarDaysUntil(date, currentDate) {
+  const dayNumber = (value) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return null;
+    const [year, month, day] = value.split('-').map(Number);
+    const timestamp = Date.UTC(year, month - 1, day);
+    const checked = new Date(timestamp);
+    if (checked.getUTCFullYear() !== year || checked.getUTCMonth() !== month - 1 || checked.getUTCDate() !== day) return null;
+    return timestamp / 86400000;
+  };
+  const target = dayNumber(date);
+  const now = dayNumber(currentDate);
+  return target === null || now === null ? null : target - now;
+}
+
+export function prepareMockOverview(exams = [], subjects = [], tasks = [], currentDate) {
+  const selected = new Set(subjects);
+  return exams
+    .filter((exam) => selected.has(exam.subject))
+    .map((exam) => {
+      const days = calendarDaysUntil(exam.date, currentDate);
+      const pending = tasks.filter((task) => task.subject === exam.subject && !task.completed);
+      return { ...exam, days, pending };
+    })
+    .filter((exam) => exam.days !== null)
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || ''));
+}

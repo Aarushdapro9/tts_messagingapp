@@ -1,4 +1,6 @@
 import { randomUUID } from 'crypto';
+import { historyPpqCatalog } from '../../clients/src/revision/historyPpqCatalog.mjs';
+import { examinerQuestion, validateExaminerResult } from './aiExaminer.js';
 import {
   defaultScienceProgress,
   mergeScienceProgress,
@@ -338,6 +340,7 @@ const defaultPlatformSettings = () => ({
   announcement: '',
   billingMode: 'test_disabled',
   featureFlags: {},
+  examiner: { enabled:false, providers:'cloudflare-first', dailyLimit:20, perStudent:5, allowedUsers:[] },
 });
 export const createStudyPlatform = () => ({
   version: 2,
@@ -364,6 +367,7 @@ export const studyPlatform = (database) => {
     ...defaultPlatformSettings(),
     ...(platform.settings || {}),
     featureFlags: { ...(platform.settings?.featureFlags || {}) },
+    examiner: { ...defaultPlatformSettings().examiner, ...(platform.settings?.examiner || {}) },
   };
   platform.plans = { ...clonePlans(), ...(platform.plans || {}) };
   for (const [id, fallback] of Object.entries(DEFAULT_STUDY_PLANS))
@@ -941,6 +945,70 @@ export function sanitiseHistorySession(value) {
   };
 }
 
+export function sanitiseHistoryWorkshop(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !Number.isSafeInteger(value.revision) || value.revision < 0) return null;
+  const drafts = {};
+  for (const topic of ['Germany', 'Cold War', 'Russia']) {
+    const source = value.drafts?.[topic];
+    if (!source) continue;
+    if (typeof source !== 'object' || Array.isArray(source)) return null;
+    const clean = {};
+    for (const key of ['comparison', 'thesis', 'argument', 'evidence', 'counterargument', 'judgement']) {
+      if (source[key] !== undefined && (typeof source[key] !== 'string' || source[key].length > 5000)) return null;
+      clean[key] = source[key] || '';
+    }
+    drafts[topic] = clean;
+  }
+  return { revision: value.revision, drafts };
+}
+
+export function sanitiseHistoryPpq(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !Number.isSafeInteger(value.revision) || value.revision < 0) return null;
+  const permitted = new Map(historyPpqCatalog.map(({id,marks})=>[id,marks]));
+  if (!value.drafts || typeof value.drafts !== 'object' || Array.isArray(value.drafts)) return null;
+  const drafts={};
+  for (const [id,entry] of Object.entries(value.drafts)) {
+    const maximum=permitted.get(id);
+    if (!maximum || !entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+    if (entry.answer !== undefined && (typeof entry.answer !== 'string' || entry.answer.length>5000)) return null;
+    if (entry.mark !== undefined && entry.mark !== null && (!Number.isInteger(entry.mark) || entry.mark<0 || entry.mark>maximum)) return null;
+    drafts[id]={answer:entry.answer || '',mark:entry.mark ?? null};
+  }
+  return {revision:value.revision,drafts};
+}
+
+export function sanitiseHistoryPpqAttempt(value) {
+  if (!value || typeof value !== 'object' || !/^[a-zA-Z0-9-]{8,80}$/.test(value.id || '') || !Number.isSafeInteger(value.createdAt)) return null;
+  const draft=sanitiseHistoryPpq({revision:0,drafts:{[value.questionId]:{answer:value.answer,mark:value.mark}}});
+  if (!draft || !draft.drafts[value.questionId]?.answer.trim()) return null;
+  return {id:value.id,questionId:value.questionId,createdAt:value.createdAt,...draft.drafts[value.questionId]};
+}
+
+export function sanitiseHistoryMock(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  if (!['depth','russia'].includes(value.paper) || !Number.isSafeInteger(value.startedAt) || !Number.isSafeInteger(value.revision) || value.revision < 0) return null;
+  const ids = value.paper === 'depth' ? ['depth-g6','depth-g8','depth-g16','depth-c6','depth-c8','depth-c16'] : ['russia-6','russia-8','russia-16'];
+  const max = [6,8,16,6,8,16];
+  const answers = {}, flags = {}, marks = {};
+  for (let i=0;i<ids.length;i++) {
+    const id=ids[i], answer=value.answers?.[id], mark=value.marks?.[id];
+    if (answer !== undefined && (typeof answer !== 'string' || answer.length > 5000)) return null;
+    if (mark !== undefined && (!Number.isInteger(mark) || mark < 0 || mark > max[i])) return null;
+    if (answer !== undefined) answers[id]=answer;
+    if (value.flags?.[id] === true) flags[id]=true;
+    if (mark !== undefined) marks[id]=mark;
+  }
+  return { paper:value.paper, startedAt:value.startedAt, revision:value.revision, index:clamp(value.index,0,ids.length-1,0), answers,flags,marks,submitted:value.submitted===true };
+}
+
+export function sanitiseHistoryAiAttempt(value) {
+  if (!value || typeof value!=='object' || !/^[a-f0-9-]{36}$/i.test(value.id || '') || !Number.isSafeInteger(value.createdAt) || !['cloudflare','groq'].includes(value.provider) || typeof value.answer!=='string' || !value.answer.trim() || value.answer.length>5000) return null;
+  try {
+    const {question,rubric}=examinerQuestion(value.questionId);
+    return {id:value.id,createdAt:value.createdAt,provider:value.provider,questionId:value.questionId,answer:value.answer,feedback:validateExaminerResult(value.feedback,question,rubric,value.answer)};
+  } catch {return null;}
+}
+
 export function sanitiseStudentState(input = {}) {
   const next = defaultStudentState();
   next.onboardingComplete = Boolean(input.onboardingComplete);
@@ -1094,6 +1162,12 @@ export function sanitiseStudentState(input = {}) {
         .slice(0, 1000)
     ),
     historySession: sanitiseHistorySession(input.revisionProgress?.historySession),
+    historyWorkshop: sanitiseHistoryWorkshop(input.revisionProgress?.historyWorkshop),
+    historyMock: sanitiseHistoryMock(input.revisionProgress?.historyMock),
+    historyMockArchive: (Array.isArray(input.revisionProgress?.historyMockArchive) ? input.revisionProgress.historyMockArchive : []).map(sanitiseHistoryMock).filter(Boolean),
+    historyPpq: sanitiseHistoryPpq(input.revisionProgress?.historyPpq),
+    historyPpqAttempts: (Array.isArray(input.revisionProgress?.historyPpqAttempts) ? input.revisionProgress.historyPpqAttempts : []).map(sanitiseHistoryPpqAttempt).filter(Boolean),
+    historyAiAttempts: (Array.isArray(input.revisionProgress?.historyAiAttempts) ? input.revisionProgress.historyAiAttempts : []).map(sanitiseHistoryAiAttempt).filter(Boolean),
   };
   next.progress = { ...next.progress, ...(input.progress || {}) };
   if (typeof input.scheduleWarning === 'string' && input.scheduleWarning) {

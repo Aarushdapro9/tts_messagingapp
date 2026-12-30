@@ -1,6 +1,8 @@
 import { getDatabase, updateDatabase } from '../storage/store.js';
 import { randomUUID } from 'crypto';
 import { isOwnerEmail } from '../middleware/user.js';
+import { estimateHistoryAnswer, examinerQuestion } from '../services/aiExaminer.js';
+import { configuredExaminerProviders, runExaminerWithFallback } from '../services/examinerProviders.js';
 import {
   AW4_MOCK_CURRICULUM,
   DEFAULT_STUDY_PLANS,
@@ -16,6 +18,10 @@ import {
   requestStudyMembership,
   sanitiseStudentState,
   sanitiseHistorySession,
+  sanitiseHistoryWorkshop,
+  sanitiseHistoryMock,
+  sanitiseHistoryPpq,
+  sanitiseHistoryPpqAttempt,
   studyPlatform,
   validateCommitment,
 } from '../services/studyPlatform.js';
@@ -300,6 +306,171 @@ export const saveStudyHistorySession = async (req, res) => {
   } catch (error) {
     return res.status(error.status || 400).json({ message: error.message || 'Unable to save History practice.' });
   }
+};
+
+export const saveStudyHistoryWorkshop = async (req, res) => {
+  try {
+    const draft = sanitiseHistoryWorkshop(req.body.workshop);
+    if (!draft) throw new Error('Invalid History workshop draft.');
+    const state = await updateDatabase((database) => {
+      const platform = studyPlatform(database);
+      membershipOrThrow(platform, req.rootUserId, req.rootUser.email);
+      const current = platform.studentStates[req.rootUserId] || defaultStudentState();
+      if (!current.profile.subjects.includes('History')) throw new Error('Select History before saving practice.');
+      current.revisionProgress ||= { topics: {} };
+      if ((current.revisionProgress.historyWorkshop?.revision || 0) !== draft.revision) {
+        const error = new Error('A newer History workshop draft was saved on another device. Copy your changes before reloading.');
+        error.status = 409;
+        throw error;
+      }
+      current.revisionProgress.historyWorkshop = { ...draft, revision: draft.revision + 1 };
+      platform.studentStates[req.rootUserId] = sanitiseStudentState(current);
+      return platform.studentStates[req.rootUserId];
+    });
+    return res.json({ state });
+  } catch (error) {
+    return res.status(error.status || 400).json({ message: error.message || 'Unable to save History workshop.' });
+  }
+};
+
+export const submitStudyHistoryPpq = async (req, res) => {
+  try {
+    const attempt=sanitiseHistoryPpqAttempt({...req.body.attempt,createdAt:Date.now()});
+    if(!attempt) throw new Error('Enter a valid past-paper answer before submitting.');
+    const state=await updateDatabase((database)=>{
+      const platform=studyPlatform(database);
+      membershipOrThrow(platform,req.rootUserId,req.rootUser.email);
+      const current=platform.studentStates[req.rootUserId] || defaultStudentState();
+      if(!current.profile.subjects.includes('History')) throw new Error('Select History before saving practice.');
+      current.revisionProgress ||= {topics:{}};
+      const attempts=current.revisionProgress.historyPpqAttempts || [];
+      if(attempts.some((item)=>item.id===attempt.id)) {
+        const existing=attempts.find((item)=>item.id===attempt.id);
+        if(existing.questionId!==attempt.questionId || existing.answer!==attempt.answer || existing.mark!==attempt.mark) {const error=new Error('This submission identifier has already been used.');error.status=409;throw error;}
+        return current;
+      }
+      if(attempts.length>=2000) throw new Error('Attempt history is full. Your existing answers are unchanged.');
+      current.revisionProgress.historyPpqAttempts=[...attempts,attempt];
+      platform.studentStates[req.rootUserId]=sanitiseStudentState(current);
+      return platform.studentStates[req.rootUserId];
+    });
+    return res.json({state});
+  } catch(error){return res.status(error.status || 400).json({message:error.message || 'Unable to submit past-paper answer.'});}
+};
+
+export const saveStudyHistoryPpq = async (req, res) => {
+  try {
+    const ppq=sanitiseHistoryPpq(req.body.ppq);
+    if(!ppq) throw new Error('Invalid past-paper answer.');
+    const state=await updateDatabase((database)=>{
+      const platform=studyPlatform(database);
+      membershipOrThrow(platform,req.rootUserId,req.rootUser.email);
+      const current=platform.studentStates[req.rootUserId] || defaultStudentState();
+      if(!current.profile.subjects.includes('History')) throw new Error('Select History before saving practice.');
+      current.revisionProgress ||= {topics:{}};
+      if((current.revisionProgress.historyPpq?.revision || 0)!==ppq.revision) {
+        const error=new Error('A newer past-paper draft was saved on another device. Copy your changes before reloading.');error.status=409;throw error;
+      }
+      current.revisionProgress.historyPpq={...ppq,revision:ppq.revision+1};
+      platform.studentStates[req.rootUserId]=sanitiseStudentState(current);
+      return platform.studentStates[req.rootUserId];
+    });
+    return res.json({state});
+  } catch(error) {return res.status(error.status || 400).json({message:error.message || 'Unable to save past-paper answer.'});}
+};
+
+export const markStudyHistoryAnswer = async (req, res) => {
+  try {
+    if (process.env.AI_EXAMINER_ENABLED !== 'true' || process.env.AI_EXAMINER_FREE_TIER_CONFIRMED !== 'true') {
+      const error=new Error('Automatic marking is disabled. Self-marking remains available.');error.status=503;throw error;
+    }
+    // Blob and instance-local files do not provide a distributed atomic budget.
+    if (process.env.VERCEL && !(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY)) {
+      const error=new Error('Automatic marking requires a storage backend with atomic updates.');error.status=503;throw error;
+    }
+    const {questionId,answer,consent}=req.body || {};
+    if (consent!==true) throw new Error('Consent to Cloudflare and Groq processing is required.');
+    if (typeof answer!=='string' || !answer.trim() || answer.length>5000) throw new Error('Enter an answer of up to 5,000 characters.');
+    examinerQuestion(questionId);
+    const database=await getDatabase();
+    const initial=studyPlatform(database);
+    membershipOrThrow(initial,req.rootUserId,req.rootUser.email);
+    if (!initial.settings.examiner.enabled) {const error=new Error('Automatic marking is disabled by the owner.');error.status=503;throw error;}
+    if (!isOwnerEmail(req.rootUser.email) && !(initial.settings.examiner.allowedUsers || []).includes(req.rootUserId)) {const error=new Error('Automatic marking is not enabled for this account.');error.status=403;throw error;}
+    const orders={'cloudflare-first':['cloudflare','groq'],'groq-first':['groq','cloudflare'],'cloudflare-only':['cloudflare'],'groq-only':['groq']};
+    const order=orders[initial.settings.examiner.providers] || [];
+    const reserve=async(name)=>{
+      await updateDatabase((database)=>{
+        const platform=studyPlatform(database);
+        membershipOrThrow(platform,req.rootUserId,req.rootUser.email);
+        const settings=platform.settings.examiner;
+        if (!settings.enabled || !(orders[settings.providers] || []).includes(name)) {const error=new Error('Automatic marking is disabled or the provider is unavailable.');error.status=503;throw error;}
+        if (!isOwnerEmail(req.rootUser.email) && !(settings.allowedUsers || []).includes(req.rootUserId)) {const error=new Error('Automatic marking is not enabled for this account.');error.status=403;throw error;}
+        const state=platform.studentStates[req.rootUserId];
+        const mock=state?.revisionProgress?.historyMock;
+        if (!state?.profile?.subjects?.includes('History') || !mock?.submitted || mock.answers?.[questionId]!==answer) {
+          const error=new Error('Save and submit your History mock answer before requesting feedback.');error.status=403;throw error;
+        }
+        if ((state.revisionProgress.historyAiAttempts || []).length>=200) {
+          const error=new Error('AI feedback history is full. Your existing feedback is unchanged.');error.status=400;throw error;
+        }
+        const day=new Date().toISOString().slice(0,10);
+        if (platform.examinerUsage?.day!==day) platform.examinerUsage={day,total:0,users:{}};
+        const usage=platform.examinerUsage;
+        if (usage.total>=settings.dailyLimit || (usage.users[req.rootUserId] || 0)>=settings.perStudent) {
+          const error=new Error('The daily automatic-marking limit has been reached. Use self-marking or try tomorrow.');error.status=429;throw error;
+        }
+        usage.total+=1;
+        usage.users[req.rootUserId]=(usage.users[req.rootUserId] || 0)+1;
+      });
+    };
+    const result=await runExaminerWithFallback({providers:configuredExaminerProviders(),questionId,answer,consent,reserve,estimate:estimateHistoryAnswer,order});
+    const attempt={id:randomUUID(),createdAt:Date.now(),questionId,answer,...result};
+    const savedState=await updateDatabase((database)=>{
+      const platform=studyPlatform(database);
+      membershipOrThrow(platform,req.rootUserId,req.rootUser.email);
+      if (!isOwnerEmail(req.rootUser.email) && !(platform.settings.examiner.allowedUsers || []).includes(req.rootUserId)) {const error=new Error('Automatic marking is not enabled for this account.');error.status=403;throw error;}
+      const current=platform.studentStates[req.rootUserId];
+      if (!current?.profile?.subjects?.includes('History')) {const error=new Error('Study access has changed.');error.status=403;throw error;}
+      const history=current.revisionProgress.historyAiAttempts || [];
+      if(history.length>=200) throw new Error('AI feedback history is full. Your existing feedback is unchanged.');
+      current.revisionProgress.historyAiAttempts=[...history,attempt];
+      platform.studentStates[req.rootUserId]=sanitiseStudentState(current);
+      return platform.studentStates[req.rootUserId];
+    });
+    return res.json({ ...result, attempt, state:savedState, notice:'AI estimate, not an official examiner mark.' });
+  } catch(error) {
+    // Never return provider errors, secrets, or student answers.
+    const safe=error.status===403 || error.status===429 || error.status===503 || /consent|answer|configured|disabled/i.test(error.message || '');
+    return res.status(error.status===403?403:error.status===429?429:error.status===503?503:safe?400:503).json({message:safe?error.message:'Automatic marking is unavailable. Please use self-marking.'});
+  }
+};
+
+export const saveStudyHistoryMock = async (req, res) => {
+  try {
+    const mock = sanitiseHistoryMock(req.body.mock);
+    if (!mock) throw new Error('Invalid History mock session.');
+    const state = await updateDatabase((database) => {
+      const platform=studyPlatform(database);
+      membershipOrThrow(platform,req.rootUserId,req.rootUser.email);
+      const current=platform.studentStates[req.rootUserId] || defaultStudentState();
+      if (!current.profile.subjects.includes('History')) throw new Error('Select History before saving practice.');
+      current.revisionProgress ||= {topics:{}};
+      if ((current.revisionProgress.historyMock?.revision || 0)!==mock.revision) {
+        const error=new Error('A newer History mock was saved on another device. Copy your answers before reloading.'); error.status=409; throw error;
+      }
+      const previous=current.revisionProgress.historyMock;
+      if (previous && (previous.startedAt!==mock.startedAt || previous.paper!==mock.paper)) {
+        const archive=current.revisionProgress.historyMockArchive || [];
+        if (archive.length>=100) throw new Error('History mock archive is full. Your existing attempts have not been changed.');
+        current.revisionProgress.historyMockArchive=[...archive,previous];
+      }
+      current.revisionProgress.historyMock={...mock,revision:mock.revision+1};
+      platform.studentStates[req.rootUserId]=sanitiseStudentState(current);
+      return platform.studentStates[req.rootUserId];
+    });
+    return res.json({state});
+  } catch(error) { return res.status(error.status || 400).json({message:error.message || 'Unable to save History mock.'}); }
 };
 
 export const addStudyExam = async (req, res) => {
@@ -671,6 +842,22 @@ export const updateStudyAdminSettings = async (req, res) => {
           next.announcement = String(input.settings.announcement || '')
             .trim()
             .slice(0, 600);
+        if (Object.hasOwn(input.settings, 'examiner')) {
+          const config=input.settings.examiner;
+          if (!config || typeof config!=='object' || Array.isArray(config)) throw new Error('Invalid examiner settings.');
+          const examiner={...current.examiner};
+          if (Object.hasOwn(config,'enabled')) {if(typeof config.enabled!=='boolean')throw new Error('Invalid examiner availability.');examiner.enabled=config.enabled;}
+          if (Object.hasOwn(config,'providers')) {if(!['cloudflare-first','groq-first','cloudflare-only','groq-only'].includes(config.providers))throw new Error('Invalid examiner provider.');examiner.providers=config.providers;}
+          if (Object.hasOwn(config,'allowedUsers')) {
+            if(!Array.isArray(config.allowedUsers) || config.allowedUsers.length>500 || config.allowedUsers.some(id=>typeof id!=='string' || !platform.memberships.some(member=>member.userId===id))) throw new Error('Invalid examiner account selection.');
+            examiner.allowedUsers=[...new Set(config.allowedUsers)];
+          }
+          for(const [key,max] of [['dailyLimit',20],['perStudent',5]]) if(Object.hasOwn(config,key)) {
+            if(!Number.isInteger(config[key]) || config[key]<1 || config[key]>max)throw new Error('Invalid examiner daily limit.');
+            examiner[key]=config[key];
+          }
+          next.examiner=examiner;
+        }
         if (
           Object.hasOwn(input.settings, 'billingMode') &&
           allowedBillingModes.has(input.settings.billingMode)

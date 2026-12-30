@@ -25,6 +25,11 @@ import {
   reviewStudyStudent,
   saveStudyWorkspace,
   saveStudyHistorySession,
+  saveStudyHistoryWorkshop,
+  saveStudyHistoryMock,
+  markStudyHistoryAnswer,
+  saveStudyHistoryPpq,
+  submitStudyHistoryPpq,
   setStudyRegistration,
   studyStatus,
   submitStudyFeedback,
@@ -41,6 +46,7 @@ import EconomicsPractice from '../components/EconomicsPractice';
 import ScienceRevision from '../components/ScienceRevision';
 import SubjectWorkspace from '../components/SubjectWorkspace';
 import { verifiedMockExams } from '../revision/mockExams.mjs';
+import MockPreparation from '../revision/MockPreparation';
 import './studyPlatform.css';
 import './studyPlatform-premium.css';
 import './studyPlatform-v2.css';
@@ -920,9 +926,62 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
   const historyQueue = useRef(Promise.resolve());
   const historyAcknowledged = useRef(initial.revisionProgress?.historySession?.updatedAt || 0);
   const historyDraft = useRef(initial.revisionProgress?.historySession || null);
+  const workshopRevision = useRef(initial.revisionProgress?.historyWorkshop?.revision || 0);
+  const workshopQueue = useRef(Promise.resolve());
+  const workshopDraft = useRef(initial.revisionProgress?.historyWorkshop?.drafts || {});
+  const mockRevision = useRef(initial.revisionProgress?.historyMock?.revision || 0);
+  const mockQueue = useRef(Promise.resolve());
+  const mockDraft = useRef(initial.revisionProgress?.historyMock || null);
+  const ppqRevision = useRef(initial.revisionProgress?.historyPpq?.revision || 0);
+  const ppqQueue = useRef(Promise.resolve());
+  const ppqDraft = useRef(initial.revisionProgress?.historyPpq?.drafts || {});
   const [historySaveError, setHistorySaveError] = useState('');
   const keepHistoryDraft = useCallback((session) => { historyDraft.current = session; }, []);
   const getHistoryDraft = useCallback(() => historyDraft.current, []);
+  const saveHistoryPpq = useCallback((drafts) => {
+    ppqDraft.current=drafts;
+    const save=ppqQueue.current.catch((error)=>{if(error.response?.status===409) throw error;}).then(async()=>{
+      const response=await saveStudyHistoryPpq({revision:ppqRevision.current,drafts});
+      ppqRevision.current=response.state.revisionProgress.historyPpq.revision;
+      setState((current)=>{
+        const incoming=response.state;
+        if(Date.parse(incoming?.updatedAt)<Date.parse(current?.updatedAt))return current;
+        return owner?{...incoming,scienceProgress:current.scienceProgress,economicsPractice:current.economicsPractice}:incoming;
+      });
+    });
+    ppqQueue.current=save;
+    return save;
+  },[owner]);
+  const saveHistoryMock = useCallback((mock) => {
+    mockDraft.current = mock;
+    const save = mockQueue.current.catch((error) => { if (error.response?.status === 409) throw error; }).then(async () => {
+      const response = await saveStudyHistoryMock({ ...mock, revision: mockRevision.current });
+      mockRevision.current = response.state.revisionProgress.historyMock.revision;
+      setState((current) => {
+        const incoming=response.state;
+        if (Date.parse(incoming?.updatedAt) < Date.parse(current?.updatedAt)) return current;
+        return owner ? { ...incoming, scienceProgress:current.scienceProgress, economicsPractice:current.economicsPractice } : incoming;
+      });
+    });
+    mockQueue.current=save;
+    return save;
+  },[owner]);
+  const saveHistoryWorkshop = useCallback((drafts) => {
+    workshopDraft.current = drafts;
+    const save = workshopQueue.current.catch((error) => {
+      if (error.response?.status === 409) throw error;
+    }).then(async () => {
+      const response = await saveStudyHistoryWorkshop({ revision: workshopRevision.current, drafts });
+      workshopRevision.current = response.state.revisionProgress.historyWorkshop.revision;
+      setState((current) => {
+        const incoming = response.state;
+        if (Date.parse(incoming?.updatedAt) < Date.parse(current?.updatedAt)) return current;
+        return owner ? { ...incoming, scienceProgress: current.scienceProgress, economicsPractice: current.economicsPractice } : incoming;
+      });
+    });
+    workshopQueue.current = save;
+    return save;
+  }, [owner]);
   const acceptServerState = (incoming) => setState((current) => {
     if (Date.parse(incoming?.updatedAt) < Date.parse(current?.updatedAt)) return current;
     return owner ? { ...incoming, scienceProgress: current.scienceProgress, economicsPractice: current.economicsPractice } : incoming;
@@ -1605,6 +1664,17 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
                 getHistoryDraft={getHistoryDraft}
                 historySavedAt={historyAcknowledged.current}
                 historySaveError={historySaveError}
+                historyWorkshopDrafts={workshopDraft.current}
+                onSaveHistoryWorkshop={saveHistoryWorkshop}
+                historyMock={mockDraft.current}
+                historyMockArchive={state.revisionProgress?.historyMockArchive || []}
+                onSaveHistoryMock={saveHistoryMock}
+                historyAiAttempts={state.revisionProgress?.historyAiAttempts || []}
+                onMarkHistoryAnswer={async(request)=>{const response=await markStudyHistoryAnswer(request);acceptServerState(response.state);return response;}}
+                historyPpqDrafts={ppqDraft.current}
+                onSaveHistoryPpq={saveHistoryPpq}
+                historyPpqAttempts={state.revisionProgress?.historyPpqAttempts || []}
+                onSubmitHistoryPpq={async(attempt)=>{const response=await submitStudyHistoryPpq(attempt);acceptServerState(response.state);}}
                 onTopicStatus={async (id, value) => {
                   const response = await updateStudyTopicProgress(id, value);
                   acceptServerState(response.state);
@@ -1728,6 +1798,19 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
         )}
         {section === 'exams' && (
           <>
+            <MockPreparation
+              exams={state.exams || []}
+              subjects={state.profile.subjects}
+              tasks={state.tasks}
+              currentDate={today()}
+              onOpenPlanner={() => setSection('planner')}
+              onOpenSubject={(subject) => {
+                setSection('study');
+                if (subject === 'Economics' && status?.membership?.features?.economics) setStudyView('economics');
+                else if (['Biology', 'Chemistry', 'Physics'].includes(subject) && status?.membership?.features?.science) setStudyView('science');
+                else { setSelectedSubject(subject); setStudyView('subject'); }
+              }}
+            />
             <section className="study-grid">
               <section className="study-card">
                 <h2>School mock papers</h2>
@@ -1881,10 +1964,10 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
                   disabled={!status?.membership?.features?.mocks}
                   onClick={() => {
                     setSection('study');
-                    setStudyView('science');
+                    setStudyView('focus');
                   }}
                 >
-                  Open assessment centre
+                  Open study tools
                 </button>
                 <small>
                   There are no fabricated grades or mocked assessment results in
@@ -2317,6 +2400,16 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
                     }
                   />
                 </label>
+              </article>
+              <article className="study-card">
+                <h2>History AI examiner</h2>
+                <p>Disabled by default. Server configuration and free-plan confirmation are also required. Request limits do not guarantee zero provider charges.</p>
+                <label className="study-check"><input type="checkbox" checked={admin?.settings?.examiner?.enabled === true} onChange={(event)=>saveAdmin({settings:{examiner:{...admin.settings.examiner,enabled:event.target.checked}}})} /> Enable automatic marking</label>
+                <label>Providers<select value={admin?.settings?.examiner?.providers || 'cloudflare-first'} onChange={(event)=>saveAdmin({settings:{examiner:{...admin.settings.examiner,providers:event.target.value}}})}><option value="cloudflare-first">Cloudflare, then Groq</option><option value="groq-first">Groq, then Cloudflare</option><option value="cloudflare-only">Cloudflare only</option><option value="groq-only">Groq only</option></select></label>
+                <label>Daily provider calls (maximum 20)<select value={admin?.settings?.examiner?.dailyLimit || 20} onChange={(event)=>saveAdmin({settings:{examiner:{...admin.settings.examiner,dailyLimit:Number(event.target.value)}}})}>{Array.from({length:20},(_,i)=><option key={i+1} value={i+1}>{i+1}</option>)}</select></label>
+                <label>Daily calls per student (maximum 5)<select value={admin?.settings?.examiner?.perStudent || 5} onChange={(event)=>saveAdmin({settings:{examiner:{...admin.settings.examiner,perStudent:Number(event.target.value)}}})}>{Array.from({length:5},(_,i)=><option key={i+1} value={i+1}>{i+1}</option>)}</select></label>
+                <p>Choose approved accounts. The owner always has access when marking is enabled.</p>
+                {(admin?.students || []).filter(student=>student.status==='approved').map(student=><label className="study-check" key={student.id}><input type="checkbox" checked={(admin?.settings?.examiner?.allowedUsers || []).includes(student.id)} onChange={event=>{const selected=admin.settings.examiner.allowedUsers || []; const allowedUsers=event.target.checked?[...selected,student.id]:selected.filter(id=>id!==student.id); saveAdmin({settings:{examiner:{...admin.settings.examiner,allowedUsers}}});}} /> {student.name} ({student.email})</label>)}
               </article>
               <article className="study-card">
                 <h2>Plans & entitlements</h2>

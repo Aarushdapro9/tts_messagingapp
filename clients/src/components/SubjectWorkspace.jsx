@@ -7,6 +7,9 @@ import {
 import { ComputerSciencePractice, MathsPractice } from '../revision/tools.jsx';
 import CSExtra from '../revision/CSExtra.jsx';
 import HistoryPractice from '../revision/HistoryPractice.jsx';
+import HistoryWorkshop from '../revision/HistoryWorkshop.jsx';
+import HistoryMock from '../revision/HistoryMock.jsx';
+import HistoryPpq from '../revision/HistoryPpq.jsx';
 import GeographyWorkspace from '../revision/GeographyWorkspace.jsx';
 import BusinessWorkspace from '../revision/BusinessWorkspace.jsx';
 import EnglishLanguageWorkspace from '../revision/EnglishLanguageWorkspace.jsx';
@@ -267,6 +270,17 @@ export default function SubjectWorkspace({
   getHistoryDraft,
   historySavedAt,
   historySaveError,
+  historyWorkshopDrafts,
+  onSaveHistoryWorkshop,
+  historyMock,
+  historyMockArchive,
+  onSaveHistoryMock,
+  historyAiAttempts,
+  onMarkHistoryAnswer,
+  historyPpqDrafts,
+  onSaveHistoryPpq,
+  historyPpqAttempts,
+  onSubmitHistoryPpq,
 }) {
   const entry = (curriculum?.subjects || []).find(
     (item) => item.subject === subject
@@ -371,7 +385,10 @@ export default function SubjectWorkspace({
         </section>
       ) : subject === 'History' ? (
         <>
+          <HistoryPpq initialDrafts={historyPpqDrafts} onSave={onSaveHistoryPpq} attempts={historyPpqAttempts} onSubmit={onSubmitHistoryPpq} />
           <HistoryPractice initialSession={getHistoryDraft?.() || historySession} onSave={onSaveHistorySession} onDraftChange={onHistoryDraft} savedAt={historySavedAt} externalSaveError={historySaveError} />
+          <HistoryMock initialSession={historyMock} archive={historyMockArchive} onSave={onSaveHistoryMock} aiAttempts={historyAiAttempts} onMark={onMarkHistoryAnswer} />
+          <HistoryWorkshop initialDrafts={historyWorkshopDrafts} onSave={onSaveHistoryWorkshop} />
           <HistoryTools />
         </>
       ) : subject === 'Computer Science' ? (

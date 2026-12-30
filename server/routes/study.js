@@ -17,6 +17,11 @@ import {
   reviewStudyStudent,
   saveStudyWorkspace,
   saveStudyHistorySession,
+  saveStudyHistoryWorkshop,
+  saveStudyHistoryMock,
+  saveStudyHistoryPpq,
+  submitStudyHistoryPpq,
+  markStudyHistoryAnswer,
   setStudyRegistration,
   submitStudyFeedback,
   updateStudyAdminSettings,
@@ -33,6 +38,11 @@ router.get('/workspace', Auth, getStudyWorkspace);
 router.put('/workspace', Auth, saveStudyWorkspace);
 router.put('/revision/topics/:unitId', Auth, updateStudyTopicProgress);
 router.put('/revision/history/session', Auth, saveStudyHistorySession);
+router.put('/revision/history/workshop', Auth, saveStudyHistoryWorkshop);
+router.put('/revision/history/mock', Auth, saveStudyHistoryMock);
+router.post('/revision/history/mock/mark', Auth, markStudyHistoryAnswer);
+router.put('/revision/history/ppq', Auth, saveStudyHistoryPpq);
+router.post('/revision/history/ppq/attempts', Auth, submitStudyHistoryPpq);
 router.post('/exams', Auth, addStudyExam);
 router.post('/commitments', Auth, addStudyCommitment);
 router.put('/commitments/:commitmentId', Auth, updateStudyCommitment);

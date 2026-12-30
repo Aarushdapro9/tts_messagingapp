@@ -1,5 +1,34 @@
 # Mock platform implementation checklist — round 1
 
+## History continuation
+- [x] Add a History past-paper reference centre for the released June 2024 standard 4HI1/01 and 4HI1/02 papers, linking the relevant Germany, Cold War and Russia question parts and corresponding official mark schemes. Answers and self-marks save per student with conflict detection.
+- [x] Verify and index June 2023 standard 4HI1/01 and June 2024 regional 4HI1/01R and 4HI1/02R with matching official mark schemes; 30 question-part references across five paper/mark-scheme pairs in total. Filter by year, topic, marks, type and variant.
+- [x] Verify and add June 2023 standard 4HI1/02 and regional 4HI1/01R and 4HI1/02R; 44 question-part references across eight paper/mark-scheme pairs in total.
+- [x] Preserve explicitly submitted PPQ attempts separately from editable drafts, with account-scoped storage and idempotent submission retries. Attempts are self-assessed.
+- [ ] Add performance trends and recommendations, and verify conflict recovery and layouts on authenticated devices. AI marking and PDF imports remain unavailable.
+- [ ] Index and verify remaining 2019–2026 series and variants. Unverified links are excluded rather than inferred.
+- [ ] Add and verify further paper series and variants, private import and owner verification, progress history, examiner-report insights and authenticated device checks. Official text and private documents are not included.
+- [ ] Connect AI marking for past papers only after question-specific criteria and permissions are verified. Existing self-marking remains available.
+- [x] Add an examiner contract for nine original History mock questions, with server-owned assessment objectives and validation of model feedback and answer excerpts.
+- [x] Add opt-in Cloudflare-first/Groq-fallback adapters and an authenticated endpoint for submitted original mock answers. Explicit consent covers both providers; marking is disabled by default.
+- [x] Reserve each provider call against application caps of 20 per day overall and five per student, including fallback calls. Production requests fail closed unless Supabase atomic updates are configured.
+- [ ] Verify provider plan, free-tier limits, privacy terms, live request compatibility, cross-device behaviour and marking quality before enabling. Request caps cannot guarantee that provider accounts are not billed.
+- [ ] Add provider usage/cost monitoring, owner controls in the UI and durable AI feedback history.
+- [ ] Obtain independently marked benchmark responses and measure examiner accuracy; no reliability claim is currently supported.
+- [x] Add two original timed History practice papers (Germany/Cold War 60 marks; Russia investigation 30 marks), with simulated extracts, self-assessed review, navigation, flags and separate account-scoped session persistence.
+- [x] Add nine original paper questions with evidence, model answers, objectives, indicative guidance, common mistakes and improvement advice.
+- [ ] Expand and independently review the question bank; these nine questions do not constitute comprehensive coverage. The simulated Russia timing is subject to school confirmation.
+- [x] Archive the previous History mock and its answers when starting a new attempt; show archived answers and self-marks. A full archive blocks replacement rather than deleting attempts.
+- [ ] Allow students to resume an archived unfinished mock, and test archive behaviour across real devices. The archive currently holds at most 100 attempts.
+- [x] Add a versioned, account-scoped History workshop draft endpoint with conflict rejection and separate timed-practice storage.
+- [x] Autosave and restore source comparisons and essay plans by topic in the Study Platform. Drafts are limited to 5,000 characters per field.
+- [x] Test draft sanitisation, account separation, conflict rejection and restoration through the targeted frontend and backend suites.
+- [ ] Complete exam-specific 6/8/16-mark practice, model answers and paper simulations. School-specific Russia mock requirements still need confirmation.
+- [ ] Expand and independently verify the History question bank, revision notes and evidence.
+- [ ] Complete the responsive redesign and authenticated desktop, mobile and tablet browser checks.
+- [ ] Test actual cross-device use and interrupted-network recovery. Conflicting edits are rejected and require the student to copy their draft before reloading.
+- [ ] Continue to Computer Science after History is complete.
+
 ## Implemented
 - [x] Inspect existing study curriculum, account-scoped workspace, timetable integration, Science and Economics entry points.
 - [x] Add a reusable subject workspace displaying existing curriculum entries for selected subjects.

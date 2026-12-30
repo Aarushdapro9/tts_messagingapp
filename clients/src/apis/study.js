@@ -48,6 +48,16 @@ export const updateStudyTopicProgress = (unitId, status) =>
     .then((response) => response.data);
 export const saveStudyHistorySession = (session) =>
   client().put('/revision/history/session', { session }).then((response) => response.data);
+export const saveStudyHistoryWorkshop = (workshop) =>
+  client().put('/revision/history/workshop', { workshop }).then((response) => response.data);
+export const saveStudyHistoryMock = (mock) =>
+  client().put('/revision/history/mock', { mock }).then((response) => response.data);
+export const markStudyHistoryAnswer = (request) =>
+  client().post('/revision/history/mock/mark', request).then((response) => response.data);
+export const saveStudyHistoryPpq = (ppq) =>
+  client().put('/revision/history/ppq', { ppq }).then((response) => response.data);
+export const submitStudyHistoryPpq = (attempt) =>
+  client().post('/revision/history/ppq/attempts', { attempt }).then((response) => response.data);
 export const addStudyExam = (exam) =>
   client()
     .post('/exams', { exam })
