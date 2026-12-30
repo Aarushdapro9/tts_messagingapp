@@ -6,6 +6,11 @@ import {
 } from '../revision/practice.mjs';
 import { ComputerSciencePractice, MathsPractice } from '../revision/tools.jsx';
 import CSExtra from '../revision/CSExtra.jsx';
+import CSStudyResources from '../revision/CSStudyResources.jsx';
+import CSRevisionCentre from '../revision/CSRevisionCentre.jsx';
+import CSDiagrams from '../revision/CSDiagrams.jsx';
+import CSCalculationDrill from '../revision/CSCalculationDrill.jsx';
+import CSProcessExam from '../revision/CSProcessExam.jsx';
 import HistoryPractice from '../revision/HistoryPractice.jsx';
 import HistoryWorkshop from '../revision/HistoryWorkshop.jsx';
 import HistoryMock from '../revision/HistoryMock.jsx';
@@ -16,6 +21,7 @@ import EnglishLanguageWorkspace from '../revision/EnglishLanguageWorkspace.jsx';
 import FurtherMathPractice from '../revision/FurtherMathPractice.jsx';
 import TopicPractice from '../revision/TopicPractice.jsx';
 import { COMPUTER_SCIENCE_TOPICS } from '../revision/CSContent.mjs';
+import { withAdditionalCSQuestions } from '../revision/CSAdditional.mjs';
 import { historyExtraNotes, historyExtraQuestions, historyExtraTimeline } from '../revision/historyExtra.mjs';
 import { curriculumNotes } from '../revision/curriculumNotes.mjs';
 import {
@@ -256,6 +262,21 @@ function HistoryTools() {
   );
 }
 
+export function ComputerScienceWorkspace() {
+  return <div className="revision-workspace">
+    <section className="revision-tool"><h3>Cambridge IGCSE Computer Science (0478)</h3><p>Original practice for the 2026–2028 syllabus. Paper 1 covers computer systems; Paper 2 covers algorithms, programming and logic. These questions are not official past papers.</p><a href="https://www.cambridgeinternational.org/Images/697167-2026-2028-syllabus.pdf" target="_blank" rel="noreferrer">View the official syllabus</a></section>
+    <CSRevisionCentre />
+    <CSDiagrams />
+    <CSCalculationDrill />
+    <CSProcessExam />
+    <CSStudyResources />
+    <ComputerScienceTools />
+    <ComputerSciencePractice />
+    <CSExtra />
+    <TopicPractice title="Computer Science topics" topics={withAdditionalCSQuestions(COMPUTER_SCIENCE_TOPICS)} />
+  </div>;
+}
+
 export default function SubjectWorkspace({
   subject,
   curriculum,
@@ -335,7 +356,7 @@ export default function SubjectWorkspace({
             account and is not an exam grade.
           </p>
           {curriculumNotes[subject] && <p>{curriculumNotes[subject]}</p>}
-          {['Mathematics', 'Chinese'].includes(subject) && entry?.units?.length > 1 && (
+          {onPathwaySelect && ['Mathematics', 'Chinese'].includes(subject) && entry?.units?.length > 1 && (
             <label>
               {subject === 'Chinese' ? 'Your Chinese pathway' : 'Your mathematics teaching group'}
               <select value={entry.units.filter((unit) => !excludedUnitIds.includes(unit.id)).length === 1 ? entry.units.find((unit) => !excludedUnitIds.includes(unit.id)).id : ''} disabled={Boolean(savingUnit)} onChange={async (event) => {
@@ -366,7 +387,7 @@ export default function SubjectWorkspace({
                     <select
                       aria-label={`Progress for ${unit.name}`}
                       value={topicProgress[unit.id] || 'unstarted'}
-                      disabled={Boolean(savingUnit)}
+                      disabled={Boolean(savingUnit) || !onTopicStatus}
                       onChange={(event) =>
                         updateTopic(unit.id, event.target.value)
                       }
@@ -392,12 +413,7 @@ export default function SubjectWorkspace({
           <HistoryTools />
         </>
       ) : subject === 'Computer Science' ? (
-        <>
-          <ComputerScienceTools />
-          <ComputerSciencePractice />
-            <CSExtra />
-          <TopicPractice title="Computer Science topics" topics={COMPUTER_SCIENCE_TOPICS} />
-        </>
+        <ComputerScienceWorkspace />
       ) : subject === 'Mathematics' ? (
         <>
           <MathsTools />
@@ -413,11 +429,11 @@ export default function SubjectWorkspace({
         <FurtherMathPractice />
       ) : (
         <section>
-          <h3>Practice coming later</h3>
-          <p>
-            Use the curriculum list to plan independent revision. A dedicated
-            question bank has not been added yet.
-          </p>
+          <h3>Independent recall</h3>
+          <p>Choose a topic from the curriculum and explain its key ideas without notes. Then check your explanation against your class materials and correct any gaps.</p>
+          <p>A dedicated question bank for {subject} has not been added yet.</p>
+          <label>Your recall notes <textarea rows="6" placeholder="Write what you remember, then check your notes." /></label>
+          <small>These notes are temporary and are not saved.</small>
         </section>
       )}
     </div>

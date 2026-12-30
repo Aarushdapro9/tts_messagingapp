@@ -1227,12 +1227,15 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
       };
       if (
         patch.registrationOpen !== undefined ||
-        patch.betaCapacity !== undefined
+        patch.betaCapacity !== undefined ||
+        patch.approvalRequired !== undefined
       )
         await setStudyRegistration(
           patch.registrationOpen ?? settings.registrationOpen,
-          patch.betaCapacity ?? settings.betaCapacity
+          patch.betaCapacity ?? settings.betaCapacity,
+          patch.approvalRequired ?? settings.approvalRequired
         );
+      Object.assign(settings, patch.registrationOpen !== undefined ? { registrationOpen: patch.registrationOpen } : {}, patch.betaCapacity !== undefined ? { betaCapacity: patch.betaCapacity } : {}, patch.approvalRequired !== undefined ? { approvalRequired: patch.approvalRequired } : {});
       const response = await updateStudyAdminSettings({
         settings,
         plans:
@@ -1641,6 +1644,18 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
                 onClick={() => setStudyView('economics')}
               >
                 Economics practice
+              </button>
+              <button
+                className={studyView === 'subject' && selectedSubject === 'History' ? 'active' : ''}
+                onClick={() => { setSelectedSubject('History'); setStudyView('subject'); }}
+              >
+                History practice
+              </button>
+              <button
+                className={studyView === 'subject' && selectedSubject === 'Computer Science' ? 'active' : ''}
+                onClick={() => { setSelectedSubject('Computer Science'); setStudyView('subject'); }}
+              >
+                Computer Science
               </button>
               {!status?.membership?.features?.science && (
                 <small>
@@ -2351,6 +2366,11 @@ function Workspace({ initial, curriculum, owner, status, onStatusUpdate }) {
                   />
                   Registration open
                 </label>
+                <label className="study-check">
+                  <input type="checkbox" checked={admin?.settings?.approvalRequired !== false} onChange={(event) => saveAdmin({ approvalRequired: event.target.checked })} />
+                  Require owner approval for new students
+                </label>
+                <p>When off, new students join automatically if a beta seat is available. Existing decisions remain unchanged.</p>
                 <label>
                   Approved seats
                   <input
@@ -2643,7 +2663,7 @@ export default function StudyPlatform() {
     return (
       <div className="study-page study-landing study-access-state">
         <p className="study-eyebrow">Private beta</p>
-        <h1>Request your workspace.</h1>
+        <h1>{status.approvalRequired === false ? 'Join your workspace.' : 'Request your workspace.'}</h1>
         <p>
           Your timetable and revision progress remain private to your account.
         </p>
@@ -2653,14 +2673,14 @@ export default function StudyPlatform() {
             requestStudyAccess()
               .then((result) => {
                 setStatus({ ...status, membership: result.membership });
-                navigate('/study/pending');
+                navigate(result.membership?.status === 'approved' ? '/study' : '/study/pending');
               })
               .catch((issue) =>
                 setError(issue.response?.data?.message || issue.message)
               )
           }
         >
-          Request access
+          {status.approvalRequired === false ? 'Join Study Platform' : 'Request access'}
         </button>
       </div>
     );

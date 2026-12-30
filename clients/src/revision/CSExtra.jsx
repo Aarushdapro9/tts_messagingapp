@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { GATES, TRACE_EXERCISES, truthTable, markTruthTable, markTrace } from './CSExtra.mjs';
+import { GATES, TRACE_EXERCISES, CIRCUITS, evaluateCircuit, truthTable, markTruthTable, markTrace } from './CSExtra.mjs';
 
 function TruthTableBuilder() {
   const [gate, setGate] = useState('AND');
@@ -75,6 +75,27 @@ function TraceTableBuilder() {
   );
 }
 
+function CircuitPractice() {
+  const [index, setIndex] = useState(0);
+  const [answer, setAnswer] = useState('');
+  const [checked, setChecked] = useState(false);
+  const circuit = CIRCUITS[index];
+  const result = evaluateCircuit(circuit);
+  return <section className="revision-tool">
+    <h3>Logic circuit diagrams</h3>
+    <p>Follow the wires from left to right. Find the output of the first gate, then combine it with C.</p>
+    <label>Diagram <select value={index} onChange={(event) => { setIndex(Number(event.target.value)); setAnswer(''); setChecked(false); }}>{CIRCUITS.map((item, i) => <option value={i} key={item.id}>Circuit {i + 1}</option>)}</select></label>
+    <svg viewBox="0 0 440 180" role="img" aria-label={`Input A ${circuit.a} and B ${circuit.b} enter an ${circuit.left} gate. Its output and input C ${circuit.c} enter an ${circuit.right} gate. What is the final output?`} style={{ display: 'block', width: '100%', maxWidth: 550, height: 'auto' }}>
+      <g fill="none" stroke="currentColor" strokeWidth="2"><path d="M55 40 H120 M55 80 H120 M200 60 H260 M55 140 H235 V100 H260 M340 80 H400" /><rect x="120" y="20" width="80" height="80" rx="8" /><rect x="260" y="40" width="80" height="80" rx="8" /></g>
+      <g fill="currentColor" fontSize="17" textAnchor="middle"><text x="25" y="45">A={circuit.a}</text><text x="25" y="85">B={circuit.b}</text><text x="25" y="145">C={circuit.c}</text><text x="160" y="66">{circuit.left}</text><text x="300" y="86">{circuit.right}</text><text x="418" y="86">?</text></g>
+    </svg>
+    <label>Final output <select value={answer} onChange={(event) => { setAnswer(event.target.value); setChecked(false); }}><option value="">Choose</option><option value="0">0</option><option value="1">1</option></select></label>
+    <div><button type="button" className="study-primary" onClick={() => setChecked(true)}>Check output</button></div>
+    {checked && <p role="status">{answer === '' ? 'Choose 0 or 1 first.' : Number(answer) === result.output ? 'Correct.' : 'Not quite. Try following the first gate again.'}</p>}
+    <details><summary>Worked explanation</summary><p>{circuit.a} {circuit.left} {circuit.b} = {result.intermediate}; then {result.intermediate} {circuit.right} {circuit.c} = {result.output}.</p></details>
+  </section>;
+}
+
 export default function CSExtra() {
-  return <><TruthTableBuilder /><TraceTableBuilder /></>;
+  return <><TruthTableBuilder /><CircuitPractice /><TraceTableBuilder /></>;
 }

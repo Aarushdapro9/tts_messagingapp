@@ -5,7 +5,7 @@ export default function StudyAuthShell({ children, mode = 'signin' }) {
     <section className="study-auth-panel">
       <Link className="study-auth-brand" to="/study" aria-label="Quest 9 Study Platform home"><span>Q9</span><strong>Quest 9</strong></Link>
       <div className="study-auth-content">{children}</div>
-      <p className="study-auth-notice">Private beta · Access is reviewed before your workspace is enabled.</p>
+      <p className="study-auth-notice">Private beta · Access depends on available places and the current registration settings.</p>
     </section>
     <aside className="study-auth-preview" aria-hidden="true">
       <div className="study-auth-preview-top"><span>{mode === 'request' ? 'Your workspace' : 'Private beta'}</span><i></i><i></i></div>

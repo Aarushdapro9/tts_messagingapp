@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { GuidedRecall } from './FadingCue';
 import { GEOGRAPHY_TOPICS, geographyTopic, markGeographyAnswer } from './GeographyContent.mjs';
 
 function Question({ question, saved, onChange }) {
@@ -37,14 +38,14 @@ export default function GeographyWorkspace() {
       </label>
       <section className="revision-tool">
         <h4>{topic.name}</h4>
-        <ul>{topic.notes.map((note) => <li key={note}>{note}</li>)}</ul>
+        <details><summary>Topic notes</summary><ul>{topic.notes.map((note) => <li key={note}>{note}</li>)}</ul></details>
       </section>
       <h4>Check your understanding</h4>
       {topic.questions.map((question) => <Question key={question.id} question={question} saved={answers[question.id]} onChange={(value) => setAnswers((current) => ({ ...current, [question.id]: value }))} />)}
       <section className="revision-tool">
         <h4>Written practice</h4>
         <p>{topic.written.prompt}</p>
-        <details><summary>Suggested points for self-review</summary><ul>{topic.written.points.map((point) => <li key={point}>{point}</li>)}</ul></details>
+        <GuidedRecall key={topic.id} topic={topic.name} points={topic.written.points} />
       </section>
       <p>Answers in this practice view last until you leave it; they do not currently update your saved progress.</p>
     </div>

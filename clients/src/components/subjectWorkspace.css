@@ -1,8 +1,20 @@
 .revision-workspace {
   max-width: 920px;
+  width: 100%;
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
+}
+.revision-workspace > *,
+.revision-tool > *,
+.revision-questions article > *,
+.revision-questions fieldset {
+  min-width: 0;
+  max-width: 100%;
+}
+.revision-workspace :is(p, h2, h3, h4, li, legend, label, summary) {
+  overflow-wrap: anywhere;
 }
 .revision-workspace header h2 {
   margin: 2px 0;
@@ -53,6 +65,10 @@
 }
 .revision-tool {
   display: grid;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   justify-items: start;
 }
@@ -100,6 +116,7 @@
 }
 .revision-questions fieldset {
   display: grid;
+  min-width: 0;
   gap: 8px;
   border: 0;
   padding: 0;
@@ -112,4 +129,22 @@
 }
 .revision-questions input[type='radio'] {
   width: auto;
+}
+
+/* Owner pages use a dark background without the Study Platform form styles. */
+.quest9-app .revision-workspace :is(select, textarea, input:not([type='radio']):not([type='checkbox'])) {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid #667892;
+  border-radius: 8px;
+  background: #121a29;
+  color: #f7f9ff;
+  color-scheme: dark;
+  font: inherit;
+}
+.quest9-app .revision-workspace select option {
+  background: #121a29;
+  color: #f7f9ff;
 }

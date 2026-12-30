@@ -22,6 +22,18 @@ export function markTruthTable(gate, answers) {
 
 export const TRACE_EXERCISES = Object.freeze([
   {
+    id: 'trace-select-1', title: 'Selection in a loop',
+    code: 'count ← 0\nFOR i ← 1 TO 3\n    IF i > 1 THEN\n        count ← count + 2\n    ENDIF\nNEXT i',
+    column: 'count', inputs: [1, 2, 3], expected: [0, 2, 4],
+    explanation: 'The condition is false for i = 1, then true for i = 2 and i = 3. The values are 0, 2 and 4.',
+  },
+  {
+    id: 'trace-integer-1', title: 'Integer division',
+    code: 'n ← 20\nFOR i ← 1 TO 3\n    n ← n DIV 2\nNEXT i',
+    column: 'n', inputs: [1, 2, 3], expected: [10, 5, 2],
+    explanation: 'DIV gives the integer quotient: 20 DIV 2 = 10, 10 DIV 2 = 5, and 5 DIV 2 = 2.',
+  },
+  {
     id: 'trace-total-1',
     title: 'Accumulating a total',
     code: 'total ← 0\nFOR i ← 1 TO 3\n    total ← total + i\nNEXT i',
@@ -49,6 +61,25 @@ export const TRACE_EXERCISES = Object.freeze([
     explanation: 'Starting from 10, subtract 3 on each pass: 7, then 4, then 1.',
   },
 ]);
+
+// Each circuit applies the left gate to A and B, then combines that output
+// with C on the right. Keeping the circuit structure explicit keeps the drawn
+// diagram and the evaluated answer in agreement.
+export const CIRCUITS = Object.freeze([
+  { id: 'and-or', left: 'AND', right: 'OR', a: 1, b: 0, c: 1 },
+  { id: 'or-xor', left: 'OR', right: 'XOR', a: 1, b: 1, c: 1 },
+  { id: 'xor-and', left: 'XOR', right: 'AND', a: 0, b: 1, c: 1 },
+  { id: 'or-and', left: 'OR', right: 'AND', a: 0, b: 0, c: 1 },
+]);
+
+export function evaluateCircuit(circuit) {
+  const gate = (name, a, b) => {
+    if (![0, 1].includes(a) || ![0, 1].includes(b) || !['AND', 'OR', 'XOR'].includes(name)) throw new Error('Invalid circuit.');
+    return name === 'AND' ? a & b : name === 'OR' ? a | b : a ^ b;
+  };
+  const intermediate = gate(circuit.left, circuit.a, circuit.b);
+  return { intermediate, output: gate(circuit.right, intermediate, circuit.c) };
+}
 
 export function markTrace(exercise, answers) {
   if (!exercise || !Array.isArray(exercise.expected)) throw new Error('Unknown trace exercise.');

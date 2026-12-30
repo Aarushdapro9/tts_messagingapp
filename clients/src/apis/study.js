@@ -26,6 +26,13 @@ export const getStudyPublic = () =>
   client()
     .get('/public')
     .then((response) => response.data);
+export const getCsPresentations = () => client().get('/revision/computer-science/presentations').then((response) => response.data);
+export const getCsPresentation = (id) => client().get(`/revision/computer-science/presentations/${encodeURIComponent(id)}`, { responseType: 'blob' }).then((response) => response.data);
+export const getCsRecall = () => client().get('/revision/computer-science/recall').then((response) => response.data);
+export const saveCsRecall = (id, remembered) => client().put(`/revision/computer-science/recall/${id}`, { remembered }).then((response) => response.data);
+export const rateCsPackCard = (id, rating) => client().put(`/revision/computer-science/recall/${encodeURIComponent(id)}`, { rating }).then((response) => response.data);
+export const getCsExam = () => client().get('/revision/computer-science/exam').then((response) => response.data);
+export const saveCsExam = (session, revision) => client().put('/revision/computer-science/exam', { session, revision }).then((response) => response.data);
 export const studyStatus = () =>
   client()
     .get('/status')
@@ -97,9 +104,9 @@ export const reviewStudyStudent = (id, status, options = {}) =>
       ...(typeof options === 'string' ? { reason: options } : options),
     })
     .then((response) => response.data);
-export const setStudyRegistration = (registrationOpen, betaCapacity) =>
+export const setStudyRegistration = (registrationOpen, betaCapacity, approvalRequired) =>
   client()
-    .put('/admin/registration', { registrationOpen, betaCapacity })
+    .put('/admin/registration', { registrationOpen, betaCapacity, approvalRequired })
     .then((response) => response.data);
 export const updateStudyAdminSettings = (payload) =>
   client()
