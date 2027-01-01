@@ -1,0 +1,7 @@
+Space Invaders HTML5 port by JH5 binary arts / arcadeJHS.
+Source: https://github.com/arcadeJHS/HTML5-Space-Invaders
+Original file: HTML5-Space-Invaders.html; redistributed without modification.
+The upstream repository states that the work is licensed under the Creative
+Commons Attribution-ShareAlike 3.0 Unported License (CC BY-SA 3.0):
+https://creativecommons.org/licenses/by-sa/3.0/
+This notice does not grant rights to third-party trademarks or assets.

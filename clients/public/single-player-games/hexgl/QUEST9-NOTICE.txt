@@ -1,0 +1,10 @@
+HexGL by Thibaut Despoulain and contributors.
+Source: https://github.com/BKcore/HexGL
+The repository's LICENSE contains the MIT licence; some source files carry
+additional Creative Commons Attribution-NonCommercial 3.0 notices. Those
+notices remain in their files; do not assume commercial rights without an
+appropriate licence from the rights holders.
+
+Quest 9 adaptation: audio assets and their loader references have been removed,
+the audio interface is a silent stub, and the original analytics script and
+external favicon references were removed. No original music is included.

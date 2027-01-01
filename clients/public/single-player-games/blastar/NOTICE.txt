@@ -1,0 +1,4 @@
+Blastar web version by Ojaswy and contributors.
+Source: https://github.com/Ojaswy/Blastar
+Distributed under GPL-3.0; see LICENSE in this directory.
+The game and its required local assets were included without modification.

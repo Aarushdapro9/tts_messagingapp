@@ -13,6 +13,15 @@ export const singlePlayerGames = [
 // These are promising archived builds that have not passed device-by-device testing.
 // They remain opt-in so they cannot be confused with the self-contained games above.
 export const communityTestGames = [
+  { id: 'test-hexgl', name: 'HexGL', detail: 'WebGL racing · silent community test', source: 'hexgl/index.html', icon: 'RACE', palette: 'sky', testing: true, mobile: false },
+  { id: 'test-jhs-space-invaders', name: 'Space Invaders (JH5)', detail: 'Classic arcade defence · keyboard controls', source: 'space-invaders-jhs.html', icon: 'SPACE', palette: 'sky', testing: true, mobile: false },
+  { id: 'test-blastar-ojaswy', name: 'Blastar', detail: 'Retro space arcade · keyboard controls', source: 'blastar/index.html', icon: 'SHIP', palette: 'coral', testing: true, mobile: false },
+  { id: 'test-game-dna-block-push', name: 'Block Push Puzzle', detail: 'Push crates onto targets · Game DNA demo', source: 'game-dna-block-push.html', icon: 'PUSH', palette: 'violet', testing: true },
+  { id: 'test-challenge-prims-maze', name: "Prim's Maze", detail: 'A maze from the One HTML Page Challenge', source: 'challenge-prims-maze.html', icon: 'MAZE', palette: 'mint', testing: true, mobile: false },
+  { id: 'test-challenge-maze', name: 'Maze Challenge', detail: 'A single-page maze challenge', source: 'challenge-maze.html', icon: 'MAZE', palette: 'gold', testing: true, mobile: false },
+  { id: 'test-challenge-sudoku', name: 'Sudoku Challenge', detail: 'A single-page number puzzle', source: 'challenge-sudoku.html', icon: '9×9', palette: 'violet', testing: true, mobile: false },
+  { id: 'test-challenge-memory', name: 'Memory Challenge', detail: 'A single-page matching game', source: 'challenge-memory.html', icon: 'PAIR', palette: 'rose', testing: true, mobile: false },
+  { id: 'test-challenge-snake', name: 'Snake Challenge', detail: 'A single-page snake game', source: 'challenge-snake.html', icon: 'SNAKE', palette: 'lime', testing: true, mobile: false },
   { id: 'test-10-bullets', name: '10 Bullets', detail: 'Chain together every shot', source: '10-bullets.html', icon: '10X', palette: 'rose', testing: true },
   { id: 'test-20-small-mazes', name: '20 Small Mazes', detail: 'Solve quick maze challenges', source: 'cl20smallmazes.html', icon: 'MAZE', palette: 'mint', testing: true },
   { id: 'test-3-dash', name: '3 Dash', detail: 'A fast reflex platform challenge', source: 'cl3dash.html', icon: 'DASH', palette: 'violet', testing: true },

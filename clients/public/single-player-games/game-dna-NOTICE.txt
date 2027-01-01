@@ -1,0 +1,4 @@
+Block Push Puzzle demo from Game DNA by lucemia and contributors.
+Source: https://github.com/lucemia/game-dna/tree/main/elements/block-push-puzzle
+Included under the MIT licence in game-dna-LICENSE.txt.
+The included demo was not modified.

@@ -1,0 +1,11 @@
+One HTML Page Challenge: https://github.com/Metroxe/one-html-page-challenge
+The following entries are included based on the user's stated permissions.
+The upstream repository does not provide a repository-wide licence.
+
+challenge-prims-maze.html: PrimsMaze.html, author Inparsian
+challenge-maze.html: maze.html, author Alex Manochio
+challenge-sudoku.html: UdhavSudoku.html, author Udhav Sharma
+challenge-memory.html: memory-game.html, author Spencer Gray
+challenge-snake.html: Snakegame.html, author Kuljeet Singh (Kuljeet-123)
+
+Entries: https://github.com/Metroxe/one-html-page-challenge/tree/master/entries
