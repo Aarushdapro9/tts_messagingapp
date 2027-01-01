@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 
+const CATACLYSM_WEB_URL = 'https://rameshvarun.github.io/cdda-web/';
+
 export const singlePlayerGames = [
   { id: 'solo-2048', name: '2048', detail: 'Build the highest tile', source: 'solo-arcade.html?game=2048', icon: '2048', palette: 'gold' },
   { id: 'solo-minesweeper', name: 'Minesweeper', detail: 'Clear the minefield', source: 'solo-arcade.html?game=mines', icon: 'MINE', palette: 'mint' },
@@ -13,6 +15,7 @@ export const singlePlayerGames = [
 // These are promising archived builds that have not passed device-by-device testing.
 // They remain opt-in so they cannot be confused with the self-contained games above.
 export const communityTestGames = [
+  { id: 'test-cataclysm-dda-web', name: 'Cataclysm: Dark Days Ahead', detail: 'External browser port ? version 0.F-3 ? opens in a new tab', source: CATACLYSM_WEB_URL, externalUrl: CATACLYSM_WEB_URL, icon: 'CDDA', palette: 'mint', testing: true, mobile: false },
   { id: 'test-hexgl', name: 'HexGL', detail: 'WebGL racing · silent community test', source: 'hexgl/index.html', icon: 'RACE', palette: 'sky', testing: true, mobile: false },
   { id: 'test-jhs-space-invaders', name: 'Space Invaders (JH5)', detail: 'Classic arcade defence · keyboard controls', source: 'space-invaders-jhs.html', icon: 'SPACE', palette: 'sky', testing: true, mobile: false },
   { id: 'test-blastar-ojaswy', name: 'Blastar', detail: 'Retro space arcade · keyboard controls', source: 'blastar/index.html', icon: 'SHIP', palette: 'coral', testing: true, mobile: false },
@@ -60,7 +63,7 @@ export function archiveCommunityCandidates(games) {
     .map((game) => ({ ...game, detail: 'Community-test browser game', testing: true }));
 }
 
-export const singlePlayerGameUrl = (source) => `${process.env.PUBLIC_URL || ''}/single-player-games/${source}`;
+export const singlePlayerGameUrl = (source) => source === CATACLYSM_WEB_URL ? source : `${process.env.PUBLIC_URL || ''}/single-player-games/${source}`;
 
 function isMobileDevice() {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
@@ -70,6 +73,10 @@ function isMobileDevice() {
 }
 
 export function openSinglePlayerGameOnMobile(game) {
+  if (game.externalUrl === CATACLYSM_WEB_URL) {
+    window.open(game.externalUrl, '_blank', 'noopener,noreferrer');
+    return true;
+  }
   if (!isMobileDevice()) return false;
   const opened = window.open(singlePlayerGameUrl(game.source), '_blank', 'noopener,noreferrer');
   if (!opened) window.location.assign(singlePlayerGameUrl(game.source));
