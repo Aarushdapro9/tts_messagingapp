@@ -15,6 +15,7 @@ export const singlePlayerGames = [
 // These are promising archived builds that have not passed device-by-device testing.
 // They remain opt-in so they cannot be confused with the self-contained games above.
 export const communityTestGames = [
+  { id: 'test-connect-four-c4', name: 'C4 Connect Four', detail: 'Play Connect Four against the computer or a friend', source: 'connect-four-c4/index.html', icon: 'C4', palette: 'gold', testing: true },
   { id: 'test-cataclysm-dda-web', name: 'Cataclysm: Dark Days Ahead', detail: 'External browser port ? version 0.F-3 ? opens in a new tab', source: CATACLYSM_WEB_URL, externalUrl: CATACLYSM_WEB_URL, icon: 'CDDA', palette: 'mint', testing: true, mobile: false },
   { id: 'test-hexgl', name: 'HexGL', detail: 'WebGL racing · silent community test', source: 'hexgl/index.html', icon: 'RACE', palette: 'sky', testing: true, mobile: false },
   { id: 'test-jhs-space-invaders', name: 'Space Invaders (JH5)', detail: 'Classic arcade defence · keyboard controls', source: 'space-invaders-jhs.html', icon: 'SPACE', palette: 'sky', testing: true, mobile: false },
